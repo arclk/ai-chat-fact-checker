@@ -1,0 +1,33 @@
+services:
+  backend:
+    build: ./backend
+    container_name: ai-chat-fact-checker-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./backend/src:/app/src
+      - uploads:/app/uploads
+    networks:
+      - ai-chat-fact-checker-network
+
+  frontend:
+    build: ./frontend
+    container_name: ai-chat-fact-checker-frontend
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - ai-chat-fact-checker-network
+    depends_on:
+      - backend
+
+networks:
+  ai-chat-fact-checker-network:
+    driver: bridge
+
+volumes:
+  uploads:

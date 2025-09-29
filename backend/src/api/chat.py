@@ -1,0 +1,63 @@
+from fastapi import APIRouter, Form, File, UploadFile, HTTPException, Depends
+from typing import List, Optional
+import uuid
+
+from src.models.models import QueryResponse, Source
+from src.services.ai_service import AIService
+from src.services.file_service import FileService
+from src.services.cache_service import cache_manager
+from src.dependencies import verify_rate_limit
+
+router = APIRouter()
+ai_service = AIService()
+file_service = FileService()
+
+@router.post("/query", response_model=QueryResponse)
+async def process_query(
+    query: str = Form(...),
+    session_id: Optional[str] = Form(None),
+    files: List[UploadFile] = File(None),
+    _ = Depends(verify_rate_limit)
+):
+    try:
+        # Genera session_id se non esiste
+        if not session_id:
+            session_id = str(uuid.uuid4())
+        
+        # Processa file se presenti
+        processed_files = []
+        if files:
+            for file in files:
+                file_data = await file_service.process_file(file)
+                processed_files.append(file_data)
+        
+        # Controlla cache
+        cache_key = cache_manager.generate_key(session_id, query, processed_files)
+        cached_response = await cache_manager.get(cache_key)
+        
+        if cached_response:
+            return QueryResponse(**cached_response, session_id=session_id, cached=True)
+        
+        # Genera risposta AI
+        answer, sources = await ai_service.generate_response(
+            query, 
+            processed_files
+        )
+        
+        # Salva in cache
+        await cache_manager.set(cache_key, {
+            "answer": answer,
+            "sources": [s.model_dump() for s in sources]
+        })
+
+        response = QueryResponse(
+            answer=answer,
+            sources=sources,
+            session_id=session_id,
+            cached=False
+        )
+        
+        return response
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

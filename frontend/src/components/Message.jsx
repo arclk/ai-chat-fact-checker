@@ -1,0 +1,75 @@
+import { useState } from 'react';
+import { ChevronDown, ChevronUp, Zap, Database, FileText } from 'lucide-react';
+
+function Message({ message, onSourceClick }) {
+  const [showSources, setShowSources] = useState(false);
+  const isUser = message.sender === 'user';
+
+  return (
+    <div className={`message ${isUser ? 'user' : 'assistant'}`}>
+      {/* Contenuto testuale del messaggio */}
+      <div className="message-content">
+        {message.text}
+      </div>
+
+      {/* File allegati - FUORI dal bubble del messaggio */}
+      {message.files && message.files.length > 0 && (
+        <div className="message-files">
+          {message.files.map((file, idx) => (
+            <div key={idx} className="message-file-item">
+              <FileText size={14} className="file-icon" />
+              <span className="file-name">{file.name}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Indicatore Cache per messaggi assistant */}
+      {!isUser && message.cached !== undefined && (
+        <div className="message-meta">
+          {message.cached ? (
+            <span className="cache-indicator cached" title="Risposta dalla cache (veloce)">
+              <Zap size={12} />
+              <span>Cached</span>
+            </span>
+          ) : (
+            <span className="cache-indicator not-cached" title="Risposta generata">
+              <Database size={12} />
+              <span>Generated</span>
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Sources Section */}
+      {message.sources && message.sources.length > 0 && (
+        <div className="sources-section">
+          <button 
+            className="sources-toggle"
+            onClick={() => setShowSources(!showSources)}
+          >
+            {showSources ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            {message.sources.length} {message.sources.length === 1 ? "Source" : "Sources"}
+          </button>
+          
+          {showSources && (
+            <div className="sources-list">
+              {message.sources.map((source) => (
+                <button
+                  key={source.id}
+                  className="source-item"
+                  onClick={() => onSourceClick(source)}
+                >
+                  📄 {source.name}
+                  <span className="confidence">{source.confidence}%</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default Message;

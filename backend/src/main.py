@@ -1,0 +1,46 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
+import logging
+
+from src.api import chat, upload, health, session
+from src.services.cache_service import cache_manager
+
+# Setup logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    await cache_manager.initialize()
+    
+    yield
+    # Shutdown
+    await cache_manager.cleanup()
+    
+# Create app
+app = FastAPI(
+    title="AI Chat Backend",
+    version="1.0.0",
+    lifespan=lifespan
+)
+
+# CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.get("/")
+async def root():
+    return {"message": "AI Chat Fact Checker Backend API", "version": "1.0.0"}
+
+# Include routers
+app.include_router(health.router, prefix="/api")
+app.include_router(session.router, prefix="/api")
+app.include_router(chat.router, prefix="/api")
+app.include_router(upload.router, prefix="/api")

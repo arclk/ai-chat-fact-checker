@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+.venv
+
+/backend/uploads/*.pdf
+
+# Node
+node_modules/
+
+# IDE
+.vscode/
+
+# Docker
+.dockerignore
+*.log
+
+# Environment
+.env
+.env.*
