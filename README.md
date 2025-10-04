@@ -13,7 +13,7 @@ Chat assistant con supporto PDF e fact-checking delle risposte tramite documenti
 #### 1. Clone del repository
 ```bash
 git clone https://github.com/arclk/ai-chat-fact-checker.git
-cd ai-chat-project
+cd ai-chat-fact-checker
 ```
 
 #### 2a. Installazione e Avvio in locale
@@ -23,10 +23,13 @@ cd backend
 uv sync
 uv run task dev
 
+# Test
+uv run task test
+
 # Frontend
 cd frontend
 npm install
-npm start
+npm run dev
 ```
 
 #### 2b. Avvio con Docker
