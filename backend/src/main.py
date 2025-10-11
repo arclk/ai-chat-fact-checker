@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import logging
 
 from src.api import chat, upload, health, session
+from src.config import settings
 from src.services.cache_service import cache_manager
 
 # Setup logging
@@ -21,7 +22,7 @@ async def lifespan(app: FastAPI):
     
 # Create app
 app = FastAPI(
-    title="AI Chat Backend",
+    title=settings.APP_NAME,
     version="1.0.0",
     lifespan=lifespan
 )
@@ -29,7 +30,7 @@ app = FastAPI(
 # CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

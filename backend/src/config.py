@@ -1,23 +1,33 @@
-import os
 from pathlib import Path
 
-class Settings:
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Configurazione applicativa letta da variabili d'ambiente o file .env"""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
     # App
-    APP_NAME = "AI Chat Fact Checker Backend"
-    DEBUG = os.getenv("DEBUG", "False").lower() == "true"
-    
+    APP_NAME: str = "AI Chat Fact Checker Backend"
+    DEBUG: bool = False
+    CORS_ORIGINS: list[str] = ["http://localhost:3000"]
+
     # Files
-    UPLOAD_DIR = Path("uploads")
-    MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
-    ALLOWED_EXTENSIONS = {".pdf"}
-    
+    UPLOAD_DIR: Path = Path("uploads")
+    MAX_FILE_SIZE: int = 10 * 1024 * 1024  # 10MB
+    ALLOWED_EXTENSIONS: set[str] = {".pdf"}
+
     # Cache
-    CACHE_TTL = 3600  # 1 hour
-    
+    CACHE_TTL: int = 3600  # 1 ora
+
     # Rate limiting
-    RATE_LIMIT = 60  # requests per minute
-    
-    # Create directories
-    UPLOAD_DIR.mkdir(exist_ok=True)
+    RATE_LIMIT: int = 60  # richieste al minuto
+
 
 settings = Settings()
+settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

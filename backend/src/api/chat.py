@@ -7,6 +7,7 @@ from src.services.ai_service import AIService
 from src.services.file_service import FileService
 from src.services.cache_service import cache_manager
 from src.dependencies import verify_rate_limit
+from src.config import settings
 
 router = APIRouter()
 ai_service = AIService()
@@ -48,7 +49,7 @@ async def process_query(
         await cache_manager.set(cache_key, {
             "answer": answer,
             "sources": [s.model_dump() for s in sources]
-        })
+        }, ttl=settings.CACHE_TTL)
 
         response = QueryResponse(
             answer=answer,
