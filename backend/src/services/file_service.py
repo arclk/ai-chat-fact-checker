@@ -4,6 +4,9 @@ import uuid
 import aiofiles
 
 from src.config import settings
+from src.services.pdf_service import extract_pages, full_text, PDFProcessingError
+from src.utils.helpers import sanitize_filename
+
 
 class FileService:
     async def process_file(self, file: UploadFile) -> dict:
@@ -11,30 +14,35 @@ class FileService:
         file_ext = Path(file.filename).suffix.lower()
         if file_ext not in settings.ALLOWED_EXTENSIONS:
             raise HTTPException(400, f"Tipo file {file_ext} non permesso")
-        
+
+        content = await file.read()
+
         # Valida dimensione
-        if file.size > settings.MAX_FILE_SIZE:
+        if len(content) > settings.MAX_FILE_SIZE:
             raise HTTPException(400, "File troppo grande")
-        
+
+        # Estrai testo
+        try:
+            pages = extract_pages(content)
+        except PDFProcessingError as e:
+            raise HTTPException(400, f"{file.filename}: {e}")
+
         # Salva file
         file_id = str(uuid.uuid4())[:8]
-        file_path = settings.UPLOAD_DIR / f"{file_id}_{file.filename}"
-        
+        file_path = settings.UPLOAD_DIR / f"{file_id}_{sanitize_filename(file.filename)}"
+
         async with aiofiles.open(file_path, 'wb') as f:
-            content = await file.read()
             await f.write(content)
-        
-        # Mock processing
+
         return {
             "filename": file.filename,
             "file_id": file_id,
             "path": str(file_path),
-            "size": file.size,
-            "content": f"Contenuto estratto da {file.filename}"
+            "size": len(content),
+            "pages": pages,
+            "page_count": len(pages),
+            "content": full_text(pages),
         }
-    
+
     async def delete_file(self, file_path: str):
-        try:
-            Path(file_path).unlink()
-        except:
-            pass
+        Path(file_path).unlink(missing_ok=True)

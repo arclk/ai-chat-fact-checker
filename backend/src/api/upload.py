@@ -21,9 +21,11 @@ async def upload_files(files: List[UploadFile] = File(...)):
             
             uploaded.append(UploadResponse(
                 filename=file.filename,
-                size=file.size,
+                size=file_data["size"],
                 file_id=file_data["file_id"]
             ))
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(400, f"Errore upload {file.filename}: {str(e)}")
     
