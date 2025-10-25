@@ -5,6 +5,7 @@ import aiofiles
 
 from src.config import settings
 from src.services.pdf_service import extract_pages, full_text, PDFProcessingError
+from src.services.chunking import chunk_pages
 from src.utils.helpers import sanitize_filename
 
 
@@ -42,6 +43,7 @@ class FileService:
             "pages": pages,
             "page_count": len(pages),
             "content": full_text(pages),
+            "chunks": chunk_pages(pages, settings.CHUNK_SIZE, settings.CHUNK_OVERLAP),
         }
 
     async def delete_file(self, file_path: str):

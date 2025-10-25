@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     MAX_FILE_SIZE: int = 10 * 1024 * 1024  # 10MB
     ALLOWED_EXTENSIONS: set[str] = {".pdf"}
 
+    # Chunking
+    CHUNK_SIZE: int = 1000  # caratteri
+    CHUNK_OVERLAP: int = 200
+
     # Cache
     CACHE_TTL: int = 3600  # 1 ora
 
