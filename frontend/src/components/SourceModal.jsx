@@ -17,8 +17,13 @@ function SourceModal({ source, onClose }) {
           </button>
         </div>
         <div className="modal-body">
-          <div className="confidence-badge">
-            Confidenza: {source.confidence}%
+          <div className="source-meta">
+            {source.page && (
+              <span className="page-badge">Pagina {source.page}</span>
+            )}
+            <span className="confidence-badge">
+              Confidenza: {source.confidence}%
+            </span>
           </div>
           <div className="source-content">
             {source.content}

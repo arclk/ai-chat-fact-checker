@@ -7,6 +7,7 @@ class Source(BaseModel):
     name: str
     confidence: float
     content: str
+    page: Optional[int] = None
 
 class QueryRequest(BaseModel):
     query: str

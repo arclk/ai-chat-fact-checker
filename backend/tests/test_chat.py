@@ -1,0 +1,35 @@
+from tests.utils import make_pdf
+
+
+def test_query_without_files(client):
+    response = client.post("/api/query", data={"query": "Ciao"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["sources"] == []
+    assert body["session_id"]
+    assert body["cached"] is False
+
+
+def test_query_with_pdf_returns_relevant_source(client):
+    pdf = make_pdf([
+        "Il Colosseo fu inaugurato nell'anno 80.",
+        "La Torre Eiffel misura 330 metri di altezza.",
+    ])
+    response = client.post(
+        "/api/query",
+        data={"query": "Quanti metri misura la Torre Eiffel?", "session_id": "s1"},
+        files=[("files", ("monumenti.pdf", pdf, "application/pdf"))],
+    )
+    assert response.status_code == 200
+    sources = response.json()["sources"]
+    assert sources[0]["name"] == "monumenti.pdf"
+    assert sources[0]["page"] == 2
+    assert "330" in sources[0]["content"]
+
+
+def test_query_is_cached_on_repeat(client):
+    data = {"query": "Domanda ripetuta", "session_id": "s-cache"}
+    first = client.post("/api/query", data=data).json()
+    second = client.post("/api/query", data=data).json()
+    assert first["cached"] is False
+    assert second["cached"] is True

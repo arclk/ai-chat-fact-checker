@@ -61,6 +61,7 @@ function Message({ message, onSourceClick }) {
                   onClick={() => onSourceClick(source)}
                 >
                   📄 {source.name}
+                  {source.page && <span className="source-page">p. {source.page}</span>}
                   <span className="confidence">{source.confidence}%</span>
                 </button>
               ))}
