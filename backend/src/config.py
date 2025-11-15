@@ -26,6 +26,14 @@ class Settings(BaseSettings):
     CHUNK_SIZE: int = 1000  # caratteri
     CHUNK_OVERLAP: int = 200
 
+    # LLM
+    LLM_PROVIDER: str = "auto"  # auto | anthropic | mock
+    ANTHROPIC_API_KEY: str | None = None
+    LLM_MODEL: str = "claude-opus-5-5"
+    LLM_MAX_TOKENS: int = 16000
+    LLM_EFFORT: str = "medium"  # low | medium | high | xhigh | max
+    LLM_REFUSAL_FALLBACK: bool = True
+
     # Cache
     CACHE_TTL: int = 3600  # 1 ora
 

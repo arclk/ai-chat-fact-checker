@@ -1,12 +1,19 @@
 from typing import List, Tuple
 
 from src.models.models import Source
+from src.services.llm import LLMProvider, get_llm
+from src.services.prompts import SYSTEM_PROMPT, build_user_prompt, extract_citations
 from src.services.retrieval import keyword_search
 
 
 class AIService:
-    def __init__(self, top_k: int = 3):
+    def __init__(self, llm: LLMProvider | None = None, top_k: int = 5):
+        self._llm = llm
         self.top_k = top_k
+
+    @property
+    def llm(self) -> LLMProvider:
+        return self._llm or get_llm()
 
     def _collect_chunks(self, files: List[dict]) -> list[dict]:
         chunks = []
@@ -24,26 +31,36 @@ class AIService:
         query: str,
         files: List[dict]
     ) -> Tuple[str, List[Source]]:
+        # 1. Recupera gli estratti più rilevanti
         results = keyword_search(query, self._collect_chunks(files), self.top_k)
-
-        sources = [
-            Source(
-                id=i,
-                name=r.chunk["filename"],
-                page=r.chunk["page_number"],
-                confidence=round(r.score * 100, 1),
-                content=r.chunk["text"],
-            )
+        excerpts = [
+            {
+                "id": i,
+                "filename": r.chunk["filename"],
+                "page_number": r.chunk["page_number"],
+                "text": r.chunk["text"],
+                "score": r.score,
+            }
             for i, r in enumerate(results, 1)
         ]
 
-        # Risposta mock (l'integrazione con un LLM reale arriverà in seguito)
-        answer = f'Ho analizzato il tuo messaggio: "{query}".'
-        if not files:
-            answer += " Non sono stati forniti documenti su cui effettuare una verifica."
-        elif not sources:
-            answer += " Nei documenti forniti non ho trovato passaggi pertinenti."
-        else:
-            answer += f" Ho trovato {len(sources)} passaggi rilevanti nei documenti caricati."
+        # 2. Chiedi al modello di rispondere citando gli estratti
+        answer = await self.llm.complete(
+            SYSTEM_PROMPT,
+            [{"role": "user", "content": build_user_prompt(query, excerpts)}],
+        )
 
+        # 3. Restituisci come fonti solo gli estratti effettivamente citati
+        by_id = {e["id"]: e for e in excerpts}
+        sources = [
+            Source(
+                id=n,
+                name=by_id[n]["filename"],
+                page=by_id[n]["page_number"],
+                confidence=round(by_id[n]["score"] * 100, 1),
+                content=by_id[n]["text"],
+            )
+            for n in extract_citations(answer)
+            if n in by_id
+        ]
         return answer, sources
