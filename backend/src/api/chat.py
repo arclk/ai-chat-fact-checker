@@ -6,6 +6,7 @@ from src.models.models import QueryResponse, Source
 from src.services.ai_service import AIService
 from src.services.file_service import FileService
 from src.services.cache_service import cache_manager
+from src.services.history_service import history_service
 from src.dependencies import verify_rate_limit
 from src.config import settings
 
@@ -37,13 +38,16 @@ async def process_query(
         cached_response = await cache_manager.get(cache_key)
         
         if cached_response:
+            history_service.append(session_id, query, cached_response["answer"])
             return QueryResponse(**cached_response, session_id=session_id, cached=True)
         
         # Genera risposta AI
         answer, sources = await ai_service.generate_response(
-            query, 
-            processed_files
+            query,
+            processed_files,
+            history=history_service.get(session_id),
         )
+        history_service.append(session_id, query, answer)
         
         # Salva in cache
         await cache_manager.set(cache_key, {

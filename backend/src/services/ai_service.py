@@ -1,7 +1,7 @@
 from typing import List, Tuple
 
 from src.models.models import Source
-from src.services.llm import LLMProvider, get_llm
+from src.services.llm import ChatMessage, LLMProvider, get_llm
 from src.services.prompts import SYSTEM_PROMPT, build_user_prompt, extract_citations
 from src.services.retrieval import keyword_search
 
@@ -29,7 +29,8 @@ class AIService:
     async def generate_response(
         self,
         query: str,
-        files: List[dict]
+        files: List[dict],
+        history: List[ChatMessage] | None = None,
     ) -> Tuple[str, List[Source]]:
         # 1. Recupera gli estratti più rilevanti
         results = keyword_search(query, self._collect_chunks(files), self.top_k)
@@ -44,11 +45,12 @@ class AIService:
             for i, r in enumerate(results, 1)
         ]
 
-        # 2. Chiedi al modello di rispondere citando gli estratti
-        answer = await self.llm.complete(
-            SYSTEM_PROMPT,
-            [{"role": "user", "content": build_user_prompt(query, excerpts)}],
-        )
+        # 2. Chiedi al modello di rispondere citando gli estratti.
+        #    La cronologia contiene solo domande e risposte, senza gli estratti precedenti.
+        messages = list(history or []) + [
+            {"role": "user", "content": build_user_prompt(query, excerpts)}
+        ]
+        answer = await self.llm.complete(SYSTEM_PROMPT, messages)
 
         # 3. Restituisci come fonti solo gli estratti effettivamente citati
         by_id = {e["id"]: e for e in excerpts}

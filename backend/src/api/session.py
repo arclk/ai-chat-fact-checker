@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 from typing import Dict
 import logging
 from src.services.cache_service import cache_manager
+from src.services.history_service import history_service
 from datetime import datetime
 
 router = APIRouter()
@@ -27,6 +28,9 @@ async def clear_session(session_id: str):
                 del cache_manager.cache[key]
                 logger.info(f"Removed cache key: {key}")
         
+        # Rimuovi la cronologia della conversazione
+        history_service.clear(session_id)
+
         # Rimuovi dalla store delle sessioni
         if session_id in sessions_store:
             del sessions_store[session_id]
@@ -47,14 +51,13 @@ async def clear_session(session_id: str):
 
 @router.get("/session/{session_id}")
 async def get_session(session_id: str):
-    if session_id in sessions_store:
-        return sessions_store[session_id]
-    
-    # Se non esiste, creala
-    sessions_store[session_id] = {
-        "session_id": session_id,
-        "message_count": 0,
-        "created_at": datetime.now().isoformat()
+    if session_id not in sessions_store:
+        sessions_store[session_id] = {
+            "session_id": session_id,
+            "created_at": datetime.now().isoformat()
+        }
+
+    return {
+        **sessions_store[session_id],
+        "message_count": history_service.count(session_id),
     }
-    
-    return sessions_store[session_id]

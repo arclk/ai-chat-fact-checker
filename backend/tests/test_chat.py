@@ -33,3 +33,12 @@ def test_query_is_cached_on_repeat(client):
     second = client.post("/api/query", data=data).json()
     assert first["cached"] is False
     assert second["cached"] is True
+
+
+def test_session_counts_messages(client):
+    client.post("/api/query", data={"query": "Prima domanda", "session_id": "s-hist"})
+    client.post("/api/query", data={"query": "Seconda domanda", "session_id": "s-hist"})
+    assert client.get("/api/session/s-hist").json()["message_count"] == 4
+
+    client.post("/api/session/s-hist/clear")
+    assert client.get("/api/session/s-hist").json()["message_count"] == 0
