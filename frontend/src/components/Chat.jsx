@@ -82,7 +82,7 @@ function Chat() {
       console.error('Error:', error);
       setMessages(prev => [...prev, {
         id: Date.now() + 1,
-        text: 'Errore nella comunicazione con il server.',
+        text: error.status ? error.message : 'Errore nella comunicazione con il server.',
         sender: 'assistant',
         error: true
       }]);

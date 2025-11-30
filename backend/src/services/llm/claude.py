@@ -1,5 +1,6 @@
 import logging
 
+import anthropic
 from anthropic import AsyncAnthropic
 
 from src.services.llm.base import ChatMessage, LLMError
@@ -34,15 +35,30 @@ class ClaudeProvider:
             kwargs["betas"] = ["server-side-fallback-2026-07-01"]
             kwargs["fallbacks"] = "default"
 
-        response = await self.client.beta.messages.create(
-            model=self.model,
-            max_tokens=self.max_tokens,
-            # Il system prompt è stabile: lo mettiamo in cache tra le richieste
-            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-            messages=messages,
-            output_config={"effort": self.effort},
-            **kwargs,
-        )
+        try:
+            response = await self.client.beta.messages.create(
+                model=self.model,
+                max_tokens=self.max_tokens,
+                # Il system prompt è stabile: lo mettiamo in cache tra le richieste
+                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                messages=messages,
+                output_config={"effort": self.effort},
+                **kwargs,
+            )
+        except anthropic.AuthenticationError as e:
+            logger.error("Autenticazione Anthropic fallita: %s", e)
+            raise LLMError("Servizio AI non configurato correttamente (API key non valida).", 503) from e
+        except anthropic.RateLimitError as e:
+            raise LLMError("Troppe richieste al servizio AI, riprova tra poco.", 429) from e
+        except anthropic.BadRequestError as e:
+            logger.error("Richiesta rifiutata dall'API: %s", e.message)
+            raise LLMError("Richiesta non valida per il servizio AI.", 502) from e
+        except anthropic.APIStatusError as e:
+            logger.error("Errore API Anthropic %s: %s", e.status_code, e.message)
+            raise LLMError("Il servizio AI non è al momento disponibile.", 503) from e
+        except anthropic.APIConnectionError as e:
+            logger.error("Connessione ad Anthropic fallita: %s", e)
+            raise LLMError("Impossibile contattare il servizio AI.", 503) from e
 
         if response.stop_reason == "refusal":
             raise LLMError("Il modello ha rifiutato di rispondere a questa richiesta.", 422)

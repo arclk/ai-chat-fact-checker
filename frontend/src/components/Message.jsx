@@ -6,7 +6,7 @@ function Message({ message, onSourceClick }) {
   const isUser = message.sender === 'user';
 
   return (
-    <div className={`message ${isUser ? 'user' : 'assistant'}`}>
+    <div className={`message ${isUser ? 'user' : 'assistant'}${message.error ? ' error' : ''}`}>
       {/* Contenuto testuale del messaggio */}
       <div className="message-content">
         {message.text}

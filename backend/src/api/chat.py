@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Form, File, UploadFile, HTTPException, Depends
 from typing import List, Optional
+import logging
 import uuid
 
 from src.models.models import QueryResponse, Source
@@ -7,10 +8,12 @@ from src.services.ai_service import AIService
 from src.services.file_service import FileService
 from src.services.cache_service import cache_manager
 from src.services.history_service import history_service
+from src.services.llm import LLMError
 from src.dependencies import verify_rate_limit
 from src.config import settings
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 ai_service = AIService()
 file_service = FileService()
 
@@ -66,5 +69,8 @@ async def process_query(
         
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except LLMError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e))
+    except Exception:
+        logger.exception("Errore durante l'elaborazione della query")
+        raise HTTPException(status_code=500, detail="Errore interno del server")

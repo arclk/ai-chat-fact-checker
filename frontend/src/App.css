@@ -197,6 +197,12 @@ body {
   background: #2599eb;
 }
 
+.message.error .message-content {
+  background: #ef444420;
+  border: 1px solid #ef444460;
+  color: #fca5a5;
+}
+
 .message-meta {
   display: flex;
   align-items: center;

@@ -66,3 +66,25 @@ async def test_mock_provider_cites_excerpts():
     ])
     answer = await MockProvider().complete("system", [{"role": "user", "content": prompt}])
     assert "È alta 330 metri. [1]" in answer
+
+
+class FailingMessages:
+    def __init__(self, exc):
+        self.exc = exc
+
+    async def create(self, **kwargs):
+        raise self.exc
+
+
+async def test_claude_provider_maps_connection_errors():
+    import anthropic
+    import httpx2
+
+    provider = ClaudeProvider(model="claude-opus-5-5", api_key="test-key")
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    provider.client = SimpleNamespace(
+        beta=SimpleNamespace(messages=FailingMessages(anthropic.APIConnectionError(request=request)))
+    )
+    with pytest.raises(LLMError) as exc:
+        await provider.complete("system", [{"role": "user", "content": "x"}])
+    assert exc.value.status_code == 503

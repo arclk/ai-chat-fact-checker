@@ -42,3 +42,16 @@ def test_session_counts_messages(client):
 
     client.post("/api/session/s-hist/clear")
     assert client.get("/api/session/s-hist").json()["message_count"] == 0
+
+
+def test_llm_errors_are_returned_with_status(client, monkeypatch):
+    from src.api import chat
+    from src.services.llm import LLMError
+
+    async def boom(*args, **kwargs):
+        raise LLMError("Troppe richieste", 429)
+
+    monkeypatch.setattr(chat.ai_service, "generate_response", boom)
+    response = client.post("/api/query", data={"query": "x", "session_id": "s-err"})
+    assert response.status_code == 429
+    assert response.json()["detail"] == "Troppe richieste"

@@ -46,7 +46,7 @@ export async function sendQuery(query, files = []) {
   });
 
   if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
+    throw await toApiError(response);
   }
 
   const data = await response.json();
@@ -58,6 +58,25 @@ export async function sendQuery(query, files = []) {
   }
   
   return data;
+}
+
+// Errore con il messaggio restituito dal backend (campo "detail" di FastAPI)
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function toApiError(response) {
+  let message = `Errore del server (${response.status})`;
+  try {
+    const body = await response.json();
+    if (typeof body.detail === 'string') message = body.detail;
+  } catch {
+    // risposta non JSON: teniamo il messaggio generico
+  }
+  return new ApiError(message, response.status);
 }
 
 function getClientId() {
