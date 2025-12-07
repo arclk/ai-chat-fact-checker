@@ -197,6 +197,76 @@ body {
   background: #2599eb;
 }
 
+/* Markdown nelle risposte */
+.message-content p + p,
+.message-content p + ul,
+.message-content p + ol,
+.message-content ul + p,
+.message-content ol + p {
+  margin-top: 0.625rem;
+}
+
+.message-content ul,
+.message-content ol {
+  padding-left: 1.25rem;
+  margin-top: 0.375rem;
+}
+
+.message-content li + li {
+  margin-top: 0.25rem;
+}
+
+.message-content code {
+  background: #0f172a;
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.25rem;
+  font-size: 0.85em;
+}
+
+.message-content pre {
+  background: #0f172a;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin-top: 0.5rem;
+}
+
+.message-content a {
+  color: #fb923c;
+}
+
+.message-content h1,
+.message-content h2,
+.message-content h3 {
+  font-size: 1rem;
+  margin: 0.75rem 0 0.375rem;
+}
+
+.citation {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.125rem;
+  padding: 0 0.3rem;
+  margin: 0 0.1rem;
+  background: #f9731630;
+  color: #fb923c;
+  border: 1px solid #f9731660;
+  border-radius: 0.375rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  vertical-align: super;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.citation:hover {
+  background: #f97316;
+  color: #fff;
+}
+
 .message.error .message-content {
   background: #ef444420;
   border: 1px solid #ef444460;
@@ -657,6 +727,21 @@ body {
   font-size: 0.875rem;
   line-height: 1.6;
   white-space: pre-wrap;
+}
+
+.source-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-right: 0.5rem;
+  background: #0f172a;
+  border-radius: 0.375rem;
+  color: #fb923c;
+  font-size: 0.7rem;
+  font-weight: 600;
+  flex-shrink: 0;
 }
 
 .source-page {

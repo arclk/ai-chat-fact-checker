@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Zap, Database, FileText } from 'lucide-react';
+import MarkdownAnswer from './MarkdownAnswer';
 
 function Message({ message, onSourceClick }) {
   const [showSources, setShowSources] = useState(false);
@@ -9,7 +10,15 @@ function Message({ message, onSourceClick }) {
     <div className={`message ${isUser ? 'user' : 'assistant'}${message.error ? ' error' : ''}`}>
       {/* Contenuto testuale del messaggio */}
       <div className="message-content">
-        {message.text}
+        {isUser || message.error ? (
+          message.text
+        ) : (
+          <MarkdownAnswer
+            text={message.text}
+            sources={message.sources}
+            onSourceClick={onSourceClick}
+          />
+        )}
       </div>
 
       {/* File allegati - FUORI dal bubble del messaggio */}
@@ -60,6 +69,7 @@ function Message({ message, onSourceClick }) {
                   className="source-item"
                   onClick={() => onSourceClick(source)}
                 >
+                  <span className="source-number">{source.id}</span>
                   📄 {source.name}
                   {source.page && <span className="source-page">p. {source.page}</span>}
                   <span className="confidence">{source.confidence}%</span>

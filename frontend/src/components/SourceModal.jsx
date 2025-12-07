@@ -7,7 +7,7 @@ function SourceModal({ source, onClose }) {
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
-          <h3>{source.name}</h3>
+          <h3>[{source.id}] {source.name}</h3>
             <button 
             onClick={onClose}
             className="modal-close-btn"
