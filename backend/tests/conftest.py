@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from src import database
 from src.config import settings
 from src.main import app
 from src.services.llm import get_llm
@@ -21,6 +22,13 @@ def tmp_upload_dir(tmp_path, monkeypatch):
     upload_dir.mkdir()
     monkeypatch.setattr(settings, "UPLOAD_DIR", upload_dir)
     return upload_dir
+
+
+@pytest.fixture(autouse=True)
+def tmp_database(tmp_path):
+    # Database SQLite isolato per ogni test
+    database.configure(f"sqlite+aiosqlite:///{tmp_path}/test.db")
+    yield
 
 
 @pytest.fixture

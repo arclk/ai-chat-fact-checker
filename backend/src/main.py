@@ -5,6 +5,7 @@ import logging
 
 from src.api import chat, upload, health, session
 from src.config import settings
+from src.database import init_db, close_db
 from src.services.cache_service import cache_manager
 
 # Setup logging
@@ -14,11 +15,13 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
+    await init_db()
     await cache_manager.initialize()
-    
+
     yield
     # Shutdown
     await cache_manager.cleanup()
+    await close_db()
     
 # Create app
 app = FastAPI(

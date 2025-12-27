@@ -55,3 +55,21 @@ def test_llm_errors_are_returned_with_status(client, monkeypatch):
     response = client.post("/api/query", data={"query": "x", "session_id": "s-err"})
     assert response.status_code == 429
     assert response.json()["detail"] == "Troppe richieste"
+
+
+def test_messages_are_persisted(client):
+    import asyncio
+    from sqlalchemy import select
+    from src import database
+    from src.models.db_models import Message
+
+    client.post("/api/query", data={"query": "Domanda salvata", "session_id": "s-db"})
+
+    async def load():
+        async with database.SessionLocal() as db:
+            rows = await db.execute(select(Message).where(Message.conversation_id == "s-db"))
+            return rows.scalars().all()
+
+    messages = asyncio.run(load())
+    assert [m.role for m in messages] == ["user", "assistant"]
+    assert messages[0].content == "Domanda salvata"

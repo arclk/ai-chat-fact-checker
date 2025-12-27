@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
 
+    # Database
+    DATABASE_URL: str = "sqlite+aiosqlite:///./data/app.db"
+    DB_ECHO: bool = False
+
     # Files
     UPLOAD_DIR: Path = Path("uploads")
     MAX_FILE_SIZE: int = 10 * 1024 * 1024  # 10MB
