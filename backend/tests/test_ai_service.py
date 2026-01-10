@@ -1,5 +1,4 @@
 from src.services.ai_service import AIService
-from src.services.chunking import Chunk
 
 
 class RecordingLLM:
@@ -14,13 +13,10 @@ class RecordingLLM:
         return self.answer
 
 
-FILES = [{
-    "filename": "storia.pdf",
-    "chunks": [
-        Chunk(0, 1, "Il Colosseo fu inaugurato nell'anno 80 dopo Cristo."),
-        Chunk(1, 2, "La Torre Eiffel fu completata nel 1889 a Parigi."),
-    ],
-}]
+FILES = [
+    {"filename": "storia.pdf", "page_number": 1, "text": "Il Colosseo fu inaugurato nell'anno 80 dopo Cristo."},
+    {"filename": "storia.pdf", "page_number": 2, "text": "La Torre Eiffel fu completata nel 1889 a Parigi."},
+]
 
 
 async def test_only_cited_excerpts_become_sources():

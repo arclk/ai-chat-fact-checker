@@ -1,0 +1,83 @@
+import logging
+import uuid
+from pathlib import Path
+
+import aiofiles
+from fastapi import HTTPException, UploadFile
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.config import settings
+from src.models.db_models import Document, DocumentChunk
+from src.services.chunking import chunk_pages
+from src.services.pdf_service import PDFProcessingError, extract_pages
+from src.utils.helpers import sanitize_filename
+
+logger = logging.getLogger(__name__)
+
+
+async def ingest_upload(db: AsyncSession, file: UploadFile) -> Document:
+    """Valida, salva ed estrae il testo di un PDF caricato, creando documento e chunk"""
+    file_ext = Path(file.filename or "").suffix.lower()
+    if file_ext not in settings.ALLOWED_EXTENSIONS:
+        raise HTTPException(400, f"Tipo file {file_ext or 'sconosciuto'} non permesso")
+
+    content = await file.read()
+    if len(content) > settings.MAX_FILE_SIZE:
+        raise HTTPException(400, f"{file.filename}: file troppo grande")
+
+    try:
+        pages = extract_pages(content)
+    except PDFProcessingError as e:
+        raise HTTPException(400, f"{file.filename}: {e}")
+
+    chunks = chunk_pages(pages, settings.CHUNK_SIZE, settings.CHUNK_OVERLAP)
+    if not chunks:
+        logger.warning("%s non contiene testo estraibile (PDF scansionato?)", file.filename)
+
+    doc_id = str(uuid.uuid4())
+    file_path = settings.UPLOAD_DIR / f"{doc_id}_{sanitize_filename(file.filename)}"
+    async with aiofiles.open(file_path, "wb") as f:
+        await f.write(content)
+
+    document = Document(
+        id=doc_id,
+        filename=file.filename,
+        stored_path=str(file_path),
+        size=len(content),
+        page_count=len(pages),
+        chunks=[
+            DocumentChunk(chunk_index=c.index, page_number=c.page_number, text=c.text)
+            for c in chunks
+        ],
+    )
+    db.add(document)
+    await db.flush()
+    return document
+
+
+async def delete_document(db: AsyncSession, document: Document) -> None:
+    Path(document.stored_path).unlink(missing_ok=True)
+    await db.delete(document)
+
+
+async def get_chunks(db: AsyncSession, document_ids: list[str]) -> list[dict]:
+    """Chunk dei documenti indicati nel formato usato dal retrieval"""
+    if not document_ids:
+        return []
+    result = await db.execute(
+        select(DocumentChunk, Document.filename)
+        .join(Document)
+        .where(DocumentChunk.document_id.in_(document_ids))
+        .order_by(DocumentChunk.document_id, DocumentChunk.chunk_index)
+    )
+    return [
+        {
+            "id": chunk.id,
+            "document_id": chunk.document_id,
+            "filename": filename,
+            "page_number": chunk.page_number,
+            "text": chunk.text,
+        }
+        for chunk, filename in result.all()
+    ]

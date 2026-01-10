@@ -7,16 +7,14 @@ from src.config import settings
 from src.database import get_db
 from src.dependencies import verify_rate_limit
 from src.models.models import QueryResponse
-from src.services import conversation_service
+from src.services import conversation_service, document_service
 from src.services.ai_service import AIService
 from src.services.cache_service import cache_manager
-from src.services.file_service import FileService
 from src.services.llm import LLMError
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 ai_service = AIService()
-file_service = FileService()
 
 
 @router.post("/query", response_model=QueryResponse)
@@ -32,22 +30,24 @@ async def process_query(
         conversation = await conversation_service.get_or_create(db, session_id)
         session_id = conversation.id
 
-        # Processa file se presenti
-        processed_files = []
-        if files:
-            for file in files:
-                processed_files.append(await file_service.process_file(file))
+        # Salva ed elabora i file allegati
+        documents = []
+        for file in files or []:
+            documents.append(await document_service.ingest_upload(db, file))
 
         # Controlla cache
-        cache_key = cache_manager.generate_key(session_id, query, processed_files)
+        cache_key = cache_manager.generate_key(
+            session_id, query, [{"filename": d.filename, "size": d.size} for d in documents]
+        )
         cached_response = await cache_manager.get(cache_key)
 
         if cached_response:
             answer, sources, cached = cached_response["answer"], cached_response["sources"], True
         else:
             history = await conversation_service.get_history(db, session_id)
+            chunks = await document_service.get_chunks(db, [d.id for d in documents])
             answer, source_models = await ai_service.generate_response(
-                query, processed_files, history=history
+                query, chunks, history=history
             )
             sources = [s.model_dump() for s in source_models]
             cached = False

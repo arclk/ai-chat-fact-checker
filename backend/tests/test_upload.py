@@ -27,3 +27,15 @@ def test_upload_rejects_fake_pdf(client):
         files=[("files", ("finto.pdf", b"non sono un pdf", "application/pdf"))],
     )
     assert response.status_code == 400
+
+
+def test_delete_uploaded_file(client, tmp_upload_dir):
+    pdf = make_pdf(["Da eliminare"])
+    file_id = client.post(
+        "/api/upload", files=[("files", ("x.pdf", pdf, "application/pdf"))]
+    ).json()[0]["file_id"]
+    assert len(list(tmp_upload_dir.iterdir())) == 1
+
+    assert client.delete(f"/api/upload/{file_id}").status_code == 200
+    assert list(tmp_upload_dir.iterdir()) == []
+    assert client.delete(f"/api/upload/{file_id}").status_code == 404

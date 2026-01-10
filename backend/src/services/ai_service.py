@@ -15,25 +15,15 @@ class AIService:
     def llm(self) -> LLMProvider:
         return self._llm or get_llm()
 
-    def _collect_chunks(self, files: List[dict]) -> list[dict]:
-        chunks = []
-        for file in files:
-            for chunk in file.get("chunks", []):
-                chunks.append({
-                    "text": chunk.text,
-                    "page_number": chunk.page_number,
-                    "filename": file["filename"],
-                })
-        return chunks
-
     async def generate_response(
         self,
         query: str,
-        files: List[dict],
+        chunks: List[dict],
         history: List[ChatMessage] | None = None,
     ) -> Tuple[str, List[Source]]:
+        """chunks: [{"text", "page_number", "filename", ...}] dei documenti disponibili"""
         # 1. Recupera gli estratti più rilevanti
-        results = keyword_search(query, self._collect_chunks(files), self.top_k)
+        results = keyword_search(query, chunks, self.top_k)
         excerpts = [
             {
                 "id": i,
