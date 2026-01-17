@@ -12,7 +12,6 @@ dist/
 .vscode/
 
 # Docker
-.dockerignore
 *.log
 
 # Environment

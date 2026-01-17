@@ -1,0 +1,6 @@
+.venv
+__pycache__
+data
+uploads/*.pdf
+.env
+.pytest_cache
