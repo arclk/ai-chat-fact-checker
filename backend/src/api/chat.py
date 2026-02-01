@@ -1,12 +1,11 @@
-from fastapi import APIRouter, Form, File, UploadFile, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List, Optional
 import logging
 
 from src.config import settings
 from src.database import get_db
 from src.dependencies import verify_rate_limit
-from src.models.models import QueryResponse
+from src.models.models import QueryRequest, QueryResponse
 from src.services import conversation_service, document_service
 from src.services.ai_service import AIService
 from src.services.cache_service import cache_manager
@@ -19,33 +18,28 @@ ai_service = AIService()
 
 @router.post("/query", response_model=QueryResponse)
 async def process_query(
-    query: str = Form(...),
-    session_id: Optional[str] = Form(None),
-    files: List[UploadFile] = File(None),
+    request: QueryRequest,
     db: AsyncSession = Depends(get_db),
     _=Depends(verify_rate_limit),
 ):
+    query = request.query.strip()
     try:
         # Recupera la conversazione o creane una nuova
-        conversation = await conversation_service.get_or_create(db, session_id)
+        conversation = await conversation_service.get_or_create(db, request.session_id)
         session_id = conversation.id
 
-        # Salva ed elabora i file allegati
-        documents = []
-        for file in files or []:
-            documents.append(await document_service.ingest_upload(db, file))
+        # Documenti su cui verificare la risposta: quelli scelti o tutta la libreria
+        document_ids = request.document_ids or await document_service.all_document_ids(db)
 
         # Controlla cache
-        cache_key = cache_manager.generate_key(
-            session_id, query, [{"filename": d.filename, "size": d.size} for d in documents]
-        )
+        cache_key = cache_manager.generate_key(session_id, query, document_ids)
         cached_response = await cache_manager.get(cache_key)
 
         if cached_response:
             answer, sources, cached = cached_response["answer"], cached_response["sources"], True
         else:
             history = await conversation_service.get_history(db, session_id)
-            chunks = await document_service.get_chunks(db, [d.id for d in documents])
+            chunks = await document_service.get_chunks(db, document_ids)
             answer, source_models = await ai_service.generate_response(
                 query, chunks, history=history
             )
@@ -64,8 +58,6 @@ async def process_query(
 
         return QueryResponse(answer=answer, sources=sources, session_id=session_id, cached=cached)
 
-    except HTTPException:
-        raise
     except LLMError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e))
     except Exception:

@@ -1,4 +1,4 @@
-const API_URL = 'http://localhost:8000/api';
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
 // Gestione Session ID
 let sessionId = localStorage.getItem('chat_session_id');
@@ -25,41 +25,6 @@ export function resetSession() {
   return sessionId;
 }
 
-// Funzione principale per inviare query
-export async function sendQuery(query, files = []) {
-  const formData = new FormData();
-  formData.append('query', query);
-  formData.append('session_id', getSessionId()); // Aggiungi session_id
-  
-  files.forEach(file => {
-    formData.append('files', file);
-  });
-
-  const response = await fetch(`${API_URL}/query`, {
-    method: 'POST',
-    body: formData,
-    // Aggiungi header per identificare il client
-    headers: {
-      'X-Client-Id': getClientId(),
-      'X-Session-Id': getSessionId()
-    }
-  });
-
-  if (!response.ok) {
-    throw await toApiError(response);
-  }
-
-  const data = await response.json();
-  
-  // Aggiorna session_id se il server ne manda uno nuovo
-  if (data.session_id && data.session_id !== sessionId) {
-    sessionId = data.session_id;
-    localStorage.setItem('chat_session_id', sessionId);
-  }
-  
-  return data;
-}
-
 // Errore con il messaggio restituito dal backend (campo "detail" di FastAPI)
 export class ApiError extends Error {
   constructor(message, status) {
@@ -79,36 +44,66 @@ async function toApiError(response) {
   return new ApiError(message, response.status);
 }
 
-function getClientId() {
-  let clientId = localStorage.getItem('client_id');
-  if (!clientId) {
-    clientId = 'client_' + Math.random().toString(36).substr(2, 9);
-    localStorage.setItem('client_id', clientId);
+async function request(path, options = {}) {
+  const response = await fetch(`${API_URL}${path}`, options);
+  if (!response.ok) {
+    throw await toApiError(response);
   }
-  return clientId;
+  return response.status === 204 ? null : response.json();
+}
+
+// Funzione principale per inviare query
+export async function sendQuery(query, documentIds = []) {
+  const data = await request('/query', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query,
+      session_id: getSessionId(),
+      document_ids: documentIds,
+    }),
+  });
+
+  // Aggiorna session_id se il server ne manda uno nuovo
+  if (data.session_id && data.session_id !== sessionId) {
+    sessionId = data.session_id;
+    localStorage.setItem('chat_session_id', sessionId);
+  }
+
+  return data;
+}
+
+// ============= Documenti =============
+
+export function listDocuments() {
+  return request('/documents');
+}
+
+export function uploadDocuments(files) {
+  const formData = new FormData();
+  files.forEach((file) => formData.append('files', file));
+  return request('/documents', { method: 'POST', body: formData });
+}
+
+export function deleteDocument(documentId) {
+  return request(`/documents/${documentId}`, { method: 'DELETE' });
+}
+
+export function documentFileUrl(documentId) {
+  return `${API_URL}/documents/${documentId}/file`;
 }
 
 // Health check
-export async function getHealth() {
-  const response = await fetch(`${API_URL}/health`);
-  return response.json();
+export function getHealth() {
+  return request('/health');
 }
 
 // Funzione per pulire la sessione
 export async function clearSession() {
   try {
-    const response = await fetch(`${API_URL}/session/${getSessionId()}/clear`, {
-      method: 'POST',
-      headers: {
-        'X-Session-Id': getSessionId()
-      }
-    });
-    
-    if (response.ok) {
-      resetSession(); // Crea nuova sessione locale
-    }
-    
-    return response.ok;
+    await request(`/session/${getSessionId()}/clear`, { method: 'POST' });
+    resetSession(); // Crea nuova sessione locale
+    return true;
   } catch (error) {
     console.error('Error clearing session:', error);
     return false;

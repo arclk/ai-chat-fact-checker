@@ -27,7 +27,7 @@ function Message({ message, onSourceClick }) {
           {message.files.map((file, idx) => (
             <div key={idx} className="message-file-item">
               <FileText size={14} className="file-icon" />
-              <span className="file-name">{file.name}</span>
+              <span className="file-name">{file.filename || file.name}</span>
             </div>
           ))}
         </div>

@@ -61,6 +61,11 @@ async def delete_document(db: AsyncSession, document: Document) -> None:
     await db.delete(document)
 
 
+async def all_document_ids(db: AsyncSession) -> list[str]:
+    result = await db.execute(select(Document.id))
+    return list(result.scalars().all())
+
+
 async def get_chunks(db: AsyncSession, document_ids: list[str]) -> list[dict]:
     """Chunk dei documenti indicati nel formato usato dal retrieval"""
     if not document_ids:

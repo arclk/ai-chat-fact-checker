@@ -19,10 +19,10 @@ class CacheService:
         for key in expired:
             del self.cache[key]
 
-    def generate_key(self, session_id: str, query: str, files: list) -> str:
+    def generate_key(self, session_id: str, query: str, document_ids: list[str]) -> str:
         # Prefisso con la sessione così da poter invalidare tutte le sue chiavi
-        files_part = "|".join(f"{f.get('filename', '')}:{f.get('size', '')}" for f in files)
-        digest = hashlib.md5(f"{query}\x00{files_part}".encode()).hexdigest()
+        docs_part = "|".join(sorted(document_ids))
+        digest = hashlib.md5(f"{query.strip()}\x00{docs_part}".encode()).hexdigest()
         return f"{session_id}:{digest}"
 
     async def get(self, key: str) -> Optional[dict]:

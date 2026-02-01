@@ -584,8 +584,13 @@ body {
   flex-shrink: 0;
 }
 
-.attach-btn:hover {
+.attach-btn:hover:not(:disabled) {
   background: #475569;
+}
+
+.attach-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .send-btn {
@@ -782,6 +787,25 @@ body {
     opacity: 0;
     transform: scale(0.8);
   }
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.file-tag.uploading {
+  color: #94a3b8;
+}
+
+.upload-error {
+  color: #fca5a5;
+  font-size: 0.8rem;
 }
 
 .file-tag.removing {

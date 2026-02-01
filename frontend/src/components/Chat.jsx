@@ -1,30 +1,24 @@
-// ============= AGGIORNA src/components/Chat.jsx =============
-// Aggiungi useRef per l'input e useEffect per gestire il focus
-
 import { useState, useRef, useEffect } from 'react';
 import Message from './Message';
 import SourceModal from './SourceModal';
-import { sendQuery, resetSession, clearSession, getSessionId } from '../services/api';
-import { Send, Paperclip, X, MessageSquarePlus } from 'lucide-react';
+import { sendQuery, resetSession, getSessionId, uploadDocuments } from '../services/api';
+import { Send, Paperclip, X, MessageSquarePlus, Loader2 } from 'lucide-react';
 
 function Chat() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
-  const [files, setFiles] = useState([]);
+  // Documenti caricati dalla graffetta, da usare nel prossimo messaggio
+  const [attachments, setAttachments] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [selectedSource, setSelectedSource] = useState(null);
   const [currentSessionId, setCurrentSessionId] = useState(getSessionId());
-  
+
   // Refs
   const fileInputRef = useRef();
   const textInputRef = useRef();
   const messagesEndRef = useRef();
-
-  // Auto-focus su mount e dopo ogni messaggio
-  useEffect(() => {
-    // Focus iniziale quando il componente si monta
-    textInputRef.current?.focus();
-  }, []);
 
   // Auto-focus dopo che loading diventa false (risposta ricevuta)
   useEffect(() => {
@@ -42,28 +36,28 @@ function Chat() {
   }, [messages]);
 
   const handleSend = async () => {
-    if (!input.trim() && files.length === 0) return;
+    if (!input.trim() || loading || uploading) return;
 
     // Aggiungi messaggio utente
     const userMessage = {
       id: Date.now(),
       text: input,
       sender: 'user',
-      files: [...files],
+      files: attachments,
       sessionId: currentSessionId
     };
-    setMessages([...messages, userMessage]);
-    
+    setMessages(prev => [...prev, userMessage]);
+
     // Reset input
     const query = input;
+    const documentIds = attachments.map(doc => doc.id);
     setInput('');
-    setFiles([]);
+    setAttachments([]);
     setLoading(true);
 
     try {
-      // Chiama API
-      const response = await sendQuery(query, files);
-      
+      const response = await sendQuery(query, documentIds);
+
       // Aggiungi risposta AI
       setMessages(prev => [...prev, {
         id: Date.now() + 1,
@@ -73,7 +67,7 @@ function Chat() {
         sessionId: response.session_id,
         cached: response.cached
       }]);
-      
+
       // Aggiorna session ID se cambiato
       if (response.session_id !== currentSessionId) {
         setCurrentSessionId(response.session_id);
@@ -88,12 +82,11 @@ function Chat() {
       }]);
     } finally {
       setLoading(false);
-      // Focus verrà riportato automaticamente dall'useEffect sopra
     }
   };
 
-  // Gestione tasto Enter con focus management
-  const handleKeyPress = (e) => {
+  // Invio con Enter (Shift+Enter non invia)
+  const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -101,31 +94,36 @@ function Chat() {
   };
 
   // Funzione per iniziare nuova chat
-  const startNewChat = async () => {
+  const startNewChat = () => {
     const newSessionId = resetSession();
     setCurrentSessionId(newSessionId);
     setMessages([]);
-    setFiles([]);
+    setAttachments([]);
     setInput('');
-    
-    // Focus sull'input dopo reset
-    setTimeout(() => {
-    textInputRef.current?.focus();
-    }, 100);
+    setTimeout(() => textInputRef.current?.focus(), 100);
   };
 
-  const handleFileSelect = (e) => {
+  // I file vengono caricati subito nella libreria documenti
+  const handleFileSelect = async (e) => {
     const selectedFiles = Array.from(e.target.files);
-    setFiles([...files, ...selectedFiles]);
     e.target.value = '';
-    
-    // Mantieni focus sull'input di testo dopo selezione file
-    textInputRef.current?.focus();
+    if (selectedFiles.length === 0) return;
+
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const documents = await uploadDocuments(selectedFiles);
+      setAttachments(prev => [...prev, ...documents]);
+    } catch (error) {
+      setUploadError(error.message || 'Caricamento non riuscito');
+    } finally {
+      setUploading(false);
+      textInputRef.current?.focus();
+    }
   };
 
-  const removeFile = (index) => {
-    setFiles(files.filter((_, i) => i !== index));
-    // Mantieni focus sull'input
+  const removeAttachment = (documentId) => {
+    setAttachments(attachments.filter(doc => doc.id !== documentId));
     textInputRef.current?.focus();
   };
 
@@ -140,17 +138,9 @@ function Chat() {
     return `${name.substring(0, maxLength - 3)}...`;
   };
 
-  // Gestione apertura/chiusura modal con focus
-  const handleSourceClick = (source) => {
-    setSelectedSource(source);
-  };
-
   const handleCloseModal = () => {
     setSelectedSource(null);
-    // Riporta focus all'input quando chiudi il modal
-    setTimeout(() => {
-      textInputRef.current?.focus();
-    }, 100);
+    setTimeout(() => textInputRef.current?.focus(), 100);
   };
 
   return (
@@ -163,7 +153,7 @@ function Chat() {
             {currentSessionId}
           </span>
         </div>
-        <button 
+        <button
           className="new-chat-btn"
           onClick={startNewChat}
           title="Nuova conversazione"
@@ -176,10 +166,10 @@ function Chat() {
       {/* Messages */}
       <div className="messages">
         {messages.map(msg => (
-          <Message 
-            key={msg.id} 
+          <Message
+            key={msg.id}
             message={msg}
-            onSourceClick={handleSourceClick}
+            onSourceClick={setSelectedSource}
           />
         ))}
         {loading && (
@@ -191,24 +181,31 @@ function Chat() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* File allegati */}
-      {files.length > 0 && (
+      {/* Documenti allegati */}
+      {(attachments.length > 0 || uploading || uploadError) && (
         <div className="attached-files">
-          {files.map((file, idx) => (
-            <div key={idx} className="file-tag" title={file.name}>
+          {attachments.map(doc => (
+            <div key={doc.id} className="file-tag" title={doc.filename}>
               <span className="file-icon">📎</span>
               <span className="file-name">
-                {truncateFileName(file.name)}
+                {truncateFileName(doc.filename)}
               </span>
-              <button 
+              <button
                 className="file-remove"
-                onClick={() => removeFile(idx)}
+                onClick={() => removeAttachment(doc.id)}
                 aria-label="Rimuovi file"
               >
                 <X size={14} />
               </button>
             </div>
           ))}
+          {uploading && (
+            <div className="file-tag uploading">
+              <Loader2 size={14} className="spin" />
+              <span className="file-name">Caricamento...</span>
+            </div>
+          )}
+          {uploadError && <span className="upload-error">{uploadError}</span>}
         </div>
       )}
 
@@ -222,30 +219,31 @@ function Chat() {
           multiple
           hidden
         />
-        
-        <button 
+
+        <button
           className="attach-btn"
           onClick={() => fileInputRef.current?.click()}
           title="Allega PDF"
+          disabled={uploading}
         >
           <Paperclip size={20} />
         </button>
-        
+
         <input
-          ref={textInputRef} // ← IMPORTANTE: collega il ref
+          ref={textInputRef}
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onKeyPress={handleKeyPress}
+          onKeyDown={handleKeyDown}
           placeholder="Scrivi un messaggio..."
           disabled={loading}
-          autoFocus // ← Auto-focus iniziale
+          autoFocus
         />
-        
-        <button 
+
+        <button
           className="send-btn"
           onClick={handleSend}
-          disabled={loading || (!input.trim())}
+          disabled={loading || uploading || !input.trim()}
           title="Invia messaggio"
         >
           <Send size={20} />
@@ -254,7 +252,7 @@ function Chat() {
 
       {/* Modal Fonti */}
       {selectedSource && (
-        <SourceModal 
+        <SourceModal
           source={selectedSource}
           onClose={handleCloseModal}
         />

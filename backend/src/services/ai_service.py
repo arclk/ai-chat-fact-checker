@@ -30,6 +30,7 @@ class AIService:
                 "filename": r.chunk["filename"],
                 "page_number": r.chunk["page_number"],
                 "text": r.chunk["text"],
+                "document_id": r.chunk.get("document_id"),
                 "score": r.score,
             }
             for i, r in enumerate(results, 1)
@@ -51,6 +52,7 @@ class AIService:
                 page=by_id[n]["page_number"],
                 confidence=round(by_id[n]["score"] * 100, 1),
                 content=by_id[n]["text"],
+                document_id=by_id[n]["document_id"],
             )
             for n in extract_citations(answer)
             if n in by_id
