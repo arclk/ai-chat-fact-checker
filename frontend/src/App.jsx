@@ -1,13 +1,26 @@
 import { useState } from 'react';
 import Chat from './components/Chat';
-import './App.css';
 import Header from './components/Header';
+import DocumentsPanel from './components/DocumentsPanel';
+import { useDocuments } from './hooks/useDocuments';
+import './App.css';
 
 function App() {
+  const library = useDocuments();
+  const [showDocuments, setShowDocuments] = useState(false);
+
   return (
     <div className="app">
-      <Header />
-      <Chat />
+      <Header
+        documentsCount={library.documents.length}
+        onToggleDocuments={() => setShowDocuments((v) => !v)}
+      />
+      <div className="app-body">
+        <Chat library={library} />
+        {showDocuments && (
+          <DocumentsPanel library={library} onClose={() => setShowDocuments(false)} />
+        )}
+      </div>
     </div>
   );
 }

@@ -1,16 +1,15 @@
 import { useState, useRef, useEffect } from 'react';
 import Message from './Message';
 import SourceModal from './SourceModal';
-import { sendQuery, resetSession, getSessionId, uploadDocuments } from '../services/api';
+import { sendQuery, resetSession, getSessionId } from '../services/api';
 import { Send, Paperclip, X, MessageSquarePlus, Loader2 } from 'lucide-react';
 
-function Chat() {
+function Chat({ library }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   // Documenti caricati dalla graffetta, da usare nel prossimo messaggio
   const [attachments, setAttachments] = useState([]);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState(null);
+  const { uploading, error: uploadError } = library;
   const [loading, setLoading] = useState(false);
   const [selectedSource, setSelectedSource] = useState(null);
   const [currentSessionId, setCurrentSessionId] = useState(getSessionId());
@@ -109,17 +108,9 @@ function Chat() {
     e.target.value = '';
     if (selectedFiles.length === 0) return;
 
-    setUploading(true);
-    setUploadError(null);
-    try {
-      const documents = await uploadDocuments(selectedFiles);
-      setAttachments(prev => [...prev, ...documents]);
-    } catch (error) {
-      setUploadError(error.message || 'Caricamento non riuscito');
-    } finally {
-      setUploading(false);
-      textInputRef.current?.focus();
-    }
+    const documents = await library.upload(selectedFiles);
+    setAttachments(prev => [...prev, ...documents]);
+    textInputRef.current?.focus();
   };
 
   const removeAttachment = (documentId) => {

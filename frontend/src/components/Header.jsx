@@ -1,11 +1,17 @@
-import React from 'react';
+import { FolderOpen } from 'lucide-react';
 
-function Header() {
-  
+function Header({ documentsCount, onToggleDocuments }) {
   return (
     <header className="app-header">
-      <h1>AI Chat Assistant</h1>
-      <p>Carica un PDF e inizia a chattare.</p>
+      <div>
+        <h1>AI Chat Assistant</h1>
+        <p>Fai una domanda e verifica la risposta sui tuoi documenti.</p>
+      </div>
+      <button className="header-btn" onClick={onToggleDocuments}>
+        <FolderOpen size={18} />
+        Documenti
+        <span className="badge">{documentsCount}</span>
+      </button>
     </header>
   );
 }
