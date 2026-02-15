@@ -4,12 +4,12 @@ import SourceModal from './SourceModal';
 import { sendQuery, resetSession, getSessionId } from '../services/api';
 import { Send, Paperclip, X, MessageSquarePlus, Loader2 } from 'lucide-react';
 
-function Chat({ library }) {
+function Chat({ library, selectedIds, onSelectionChange }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
-  // Documenti caricati dalla graffetta, da usare nel prossimo messaggio
-  const [attachments, setAttachments] = useState([]);
-  const { uploading, error: uploadError } = library;
+  const { documents, uploading, error: uploadError } = library;
+  // Documenti selezionati per la verifica (vuoto = tutta la libreria)
+  const selectedDocs = documents.filter(doc => selectedIds.includes(doc.id));
   const [loading, setLoading] = useState(false);
   const [selectedSource, setSelectedSource] = useState(null);
   const [currentSessionId, setCurrentSessionId] = useState(getSessionId());
@@ -42,16 +42,15 @@ function Chat({ library }) {
       id: Date.now(),
       text: input,
       sender: 'user',
-      files: attachments,
+      files: selectedDocs,
       sessionId: currentSessionId
     };
     setMessages(prev => [...prev, userMessage]);
 
     // Reset input
     const query = input;
-    const documentIds = attachments.map(doc => doc.id);
+    const documentIds = selectedDocs.map(doc => doc.id);
     setInput('');
-    setAttachments([]);
     setLoading(true);
 
     try {
@@ -97,24 +96,24 @@ function Chat({ library }) {
     const newSessionId = resetSession();
     setCurrentSessionId(newSessionId);
     setMessages([]);
-    setAttachments([]);
+    onSelectionChange([]);
     setInput('');
     setTimeout(() => textInputRef.current?.focus(), 100);
   };
 
-  // I file vengono caricati subito nella libreria documenti
+  // I file vengono caricati nella libreria e selezionati per la conversazione
   const handleFileSelect = async (e) => {
     const selectedFiles = Array.from(e.target.files);
     e.target.value = '';
     if (selectedFiles.length === 0) return;
 
-    const documents = await library.upload(selectedFiles);
-    setAttachments(prev => [...prev, ...documents]);
+    const created = await library.upload(selectedFiles);
+    onSelectionChange([...selectedIds, ...created.map(doc => doc.id)]);
     textInputRef.current?.focus();
   };
 
-  const removeAttachment = (documentId) => {
-    setAttachments(attachments.filter(doc => doc.id !== documentId));
+  const deselect = (documentId) => {
+    onSelectionChange(selectedIds.filter(id => id !== documentId));
     textInputRef.current?.focus();
   };
 
@@ -172,33 +171,39 @@ function Chat({ library }) {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Documenti allegati */}
-      {(attachments.length > 0 || uploading || uploadError) && (
-        <div className="attached-files">
-          {attachments.map(doc => (
-            <div key={doc.id} className="file-tag" title={doc.filename}>
-              <span className="file-icon">📎</span>
-              <span className="file-name">
-                {truncateFileName(doc.filename)}
-              </span>
-              <button
-                className="file-remove"
-                onClick={() => removeAttachment(doc.id)}
-                aria-label="Rimuovi file"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          ))}
-          {uploading && (
-            <div className="file-tag uploading">
-              <Loader2 size={14} className="spin" />
-              <span className="file-name">Caricamento...</span>
-            </div>
-          )}
-          {uploadError && <span className="upload-error">{uploadError}</span>}
-        </div>
-      )}
+      {/* Documenti usati per la verifica */}
+      <div className="attached-files">
+        <span className="scope-label">Verifica su:</span>
+        {selectedDocs.length === 0 && !uploading && (
+          <span className="scope-all">
+            {documents.length > 0
+              ? `tutta la libreria (${documents.length} ${documents.length === 1 ? 'documento' : 'documenti'})`
+              : 'nessun documento caricato'}
+          </span>
+        )}
+        {selectedDocs.map(doc => (
+          <div key={doc.id} className="file-tag" title={doc.filename}>
+            <span className="file-icon">📎</span>
+            <span className="file-name">
+              {truncateFileName(doc.filename)}
+            </span>
+            <button
+              className="file-remove"
+              onClick={() => deselect(doc.id)}
+              aria-label="Non usare questo documento"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        ))}
+        {uploading && (
+          <div className="file-tag uploading">
+            <Loader2 size={14} className="spin" />
+            <span className="file-name">Caricamento...</span>
+          </div>
+        )}
+        {uploadError && <span className="upload-error">{uploadError}</span>}
+      </div>
 
       {/* Input */}
       <div className="chat-input">

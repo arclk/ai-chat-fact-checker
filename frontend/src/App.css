@@ -901,8 +901,47 @@ body {
   transition: background 0.15s;
 }
 
+.document-item {
+  cursor: pointer;
+}
+
 .document-item:hover {
   background: #0f172a80;
+}
+
+.document-item.selected {
+  background: #f9731615;
+}
+
+.document-item input[type="checkbox"] {
+  accent-color: #f97316;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 1rem 0.5rem;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  color: #fb923c;
+  font-size: 0.75rem;
+  cursor: pointer;
+  padding: 0;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
 }
 
 .document-icon {
@@ -987,6 +1026,17 @@ body {
 
 .file-tag.uploading {
   color: #94a3b8;
+}
+
+.scope-label {
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+.scope-all {
+  color: #94a3b8;
+  font-size: 0.8rem;
+  font-style: italic;
 }
 
 .upload-error {

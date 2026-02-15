@@ -8,20 +8,33 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function DocumentsPanel({ library, onClose }) {
+function DocumentsPanel({ library, selectedIds, onSelectionChange, onClose }) {
   const { documents, loading, uploading, error, upload, remove } = library;
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef();
 
   const handleFiles = (fileList) => {
     const files = Array.from(fileList).filter((f) => f.name.toLowerCase().endsWith('.pdf'));
-    if (files.length > 0) upload(files);
+    if (files.length > 0) handleUploadAndSelect(files);
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     setDragging(false);
     handleFiles(e.dataTransfer.files);
+  };
+
+  const toggle = (documentId) => {
+    onSelectionChange(
+      selectedIds.includes(documentId)
+        ? selectedIds.filter((id) => id !== documentId)
+        : [...selectedIds, documentId]
+    );
+  };
+
+  const handleUploadAndSelect = async (files) => {
+    const created = await upload(files);
+    if (created.length > 0) onSelectionChange([...selectedIds, ...created.map((d) => d.id)]);
   };
 
   const handleDelete = (doc) => {
@@ -62,6 +75,21 @@ function DocumentsPanel({ library, onClose }) {
 
       {error && <div className="panel-error">{error}</div>}
 
+      {documents.length > 0 && (
+        <div className="selection-bar">
+          <span>
+            {selectedIds.length === 0
+              ? 'Nessuna selezione: si usa tutta la libreria'
+              : `${selectedIds.length} selezionati per la chat`}
+          </span>
+          {selectedIds.length > 0 && (
+            <button className="link-btn" onClick={() => onSelectionChange([])}>
+              Deseleziona
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="documents-list">
         {loading && <p className="panel-empty">Caricamento...</p>}
         {!loading && documents.length === 0 && (
@@ -70,7 +98,15 @@ function DocumentsPanel({ library, onClose }) {
           </p>
         )}
         {documents.map((doc) => (
-          <div key={doc.id} className="document-item">
+          <label
+            key={doc.id}
+            className={`document-item ${selectedIds.includes(doc.id) ? 'selected' : ''}`}
+          >
+            <input
+              type="checkbox"
+              checked={selectedIds.includes(doc.id)}
+              onChange={() => toggle(doc.id)}
+            />
             <FileText size={18} className="document-icon" />
             <div className="document-info">
               <span className="document-name" title={doc.filename}>{doc.filename}</span>
@@ -88,10 +124,14 @@ function DocumentsPanel({ library, onClose }) {
             >
               <ExternalLink size={16} />
             </a>
-            <button className="icon-btn danger" onClick={() => handleDelete(doc)} title="Elimina">
+            <button
+              className="icon-btn danger"
+              onClick={(e) => { e.preventDefault(); handleDelete(doc); }}
+              title="Elimina"
+            >
               <Trash2 size={16} />
             </button>
-          </div>
+          </label>
         ))}
       </div>
     </aside>
