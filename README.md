@@ -32,6 +32,10 @@ npm install
 npm run dev
 ```
 
+#### Configurazione
+
+Copia `backend/.env.example` in `backend/.env`. Per usare Claude imposta `ANTHROPIC_API_KEY`: senza chiave il backend parte comunque con un provider demo offline che costruisce le risposte a partire dagli estratti dei documenti.
+
 #### 2b. Avvio con Docker
 ```bash
 docker-compose up --build
@@ -48,15 +52,19 @@ Apri http://localhost:8000/docs per documentazione API (Swagger).
 - **Cache** per risposte istantanee: gli stessi messaggi comprensivi di file inviati nella stessa sessione non vengono rigenerati ma presi dalla cache
 - **Gestione sessioni** per conversazioni separate
 - **Rate Limiting** per controllo su richieste utenti
+- **Risposte generate da Claude** con citazioni [n] cliccabili verso gli estratti dei documenti
+- **Estrazione testo dai PDF** con suddivisione in chunk e numero di pagina per ogni fonte
+- **Libreria documenti** per caricare i PDF una volta e scegliere su quali verificare le risposte
+- **Database** SQLite (SQLAlchemy async) per conversazioni, messaggi e documenti
 
 
 ## 🚀 Sviluppi Futuri
 
-- [ ] Integrazione LLM reale (OpenAI/Anthropic)
-- [ ] Processing PDF con estrazione testo
-- [ ] Sezione dedicata per il caricamento documenti in modo da non doverli caricare per ogni messaggio
+- [x] Integrazione LLM reale (Anthropic Claude)
+- [x] Processing PDF con estrazione testo
+- [x] Sezione dedicata per il caricamento documenti in modo da non doverli caricare per ogni messaggio
 - [ ] Chat multiple
-- [ ] Database
+- [x] Database
 - [ ] Autenticazione
 - [ ] Vector search per RAG
 
