@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class Source(BaseModel):
@@ -15,16 +15,58 @@ class Source(BaseModel):
 
 class QueryRequest(BaseModel):
     query: str = Field(min_length=1, max_length=4000)
-    session_id: Optional[str] = None
-    # Documenti della libreria da usare; vuoto = tutta la libreria
-    document_ids: List[str] = []
+    # Se assente viene creata una nuova conversazione
+    conversation_id: Optional[str] = None
+    # Documenti della libreria da usare (salvati sulla conversazione).
+    # None = usa la selezione salvata; lista vuota = tutta la libreria
+    document_ids: Optional[List[str]] = None
 
 
 class QueryResponse(BaseModel):
     answer: str
     sources: List[Source]
-    session_id: str
+    conversation_id: str
+    message_id: str
     cached: bool = False
+
+
+class MessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    role: str
+    content: str
+    sources: List[Source] = []
+    cached: bool = False
+    created_at: datetime
+
+    @field_validator("sources", mode="before")
+    @classmethod
+    def _none_to_empty(cls, value):
+        return value or []
+
+
+class ConversationOut(BaseModel):
+    id: str
+    title: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    message_count: int = 0
+
+
+class ConversationDetail(ConversationOut):
+    messages: List[MessageOut] = []
+    document_ids: List[str] = []
+
+
+class ConversationCreate(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=200)
+    document_ids: List[str] = []
+
+
+class ConversationUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    document_ids: Optional[List[str]] = None
 
 
 class DocumentOut(BaseModel):

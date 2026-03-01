@@ -62,13 +62,13 @@ function Chat({ library, selectedIds, onSelectionChange }) {
         text: response.answer,
         sender: 'assistant',
         sources: response.sources,
-        sessionId: response.session_id,
+        sessionId: response.conversation_id,
         cached: response.cached
       }]);
 
       // Aggiorna session ID se cambiato
-      if (response.session_id !== currentSessionId) {
-        setCurrentSessionId(response.session_id);
+      if (response.conversation_id !== currentSessionId) {
+        setCurrentSessionId(response.conversation_id);
       }
     } catch (error) {
       console.error('Error:', error);

@@ -1,7 +1,9 @@
-from sqlalchemy import delete, func, select
+from datetime import datetime, timezone
+
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.db_models import Conversation, Message
+from src.models.db_models import Conversation, Document, Message, conversation_documents
 from src.services.llm import ChatMessage
 
 
@@ -14,6 +16,18 @@ async def get_or_create(db: AsyncSession, conversation_id: str | None) -> Conver
     db.add(conversation)
     await db.flush()
     return conversation
+
+
+async def list_with_counts(db: AsyncSession) -> list[tuple[Conversation, int]]:
+    message_count = (
+        select(func.count(Message.id))
+        .where(Message.conversation_id == Conversation.id)
+        .scalar_subquery()
+    )
+    result = await db.execute(
+        select(Conversation, message_count).order_by(Conversation.updated_at.desc())
+    )
+    return list(result.all())
 
 
 async def add_message(
@@ -32,8 +46,18 @@ async def add_message(
         cached=cached,
     )
     db.add(message)
+    conversation.updated_at = datetime.now(timezone.utc)
     await db.flush()
     return message
+
+
+async def get_messages(db: AsyncSession, conversation_id: str) -> list[Message]:
+    result = await db.execute(
+        select(Message)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at)
+    )
+    return list(result.scalars().all())
 
 
 async def get_history(db: AsyncSession, conversation_id: str, limit: int = 20) -> list[ChatMessage]:
@@ -57,5 +81,28 @@ async def count_messages(db: AsyncSession, conversation_id: str) -> int:
     return result.scalar_one()
 
 
-async def clear_messages(db: AsyncSession, conversation_id: str) -> None:
-    await db.execute(delete(Message).where(Message.conversation_id == conversation_id))
+async def get_document_ids(db: AsyncSession, conversation_id: str) -> list[str]:
+    result = await db.execute(
+        select(conversation_documents.c.document_id)
+        .where(conversation_documents.c.conversation_id == conversation_id)
+    )
+    return list(result.scalars().all())
+
+
+async def set_document_ids(db: AsyncSession, conversation_id: str, document_ids: list[str]) -> list[str]:
+    """Salva la selezione di documenti della conversazione (ignorando id inesistenti)"""
+    valid = []
+    if document_ids:
+        result = await db.execute(select(Document.id).where(Document.id.in_(document_ids)))
+        existing = set(result.scalars().all())
+        valid = [d for d in dict.fromkeys(document_ids) if d in existing]
+
+    await db.execute(
+        delete(conversation_documents).where(conversation_documents.c.conversation_id == conversation_id)
+    )
+    if valid:
+        await db.execute(
+            insert(conversation_documents),
+            [{"conversation_id": conversation_id, "document_id": d} for d in valid],
+        )
+    return valid

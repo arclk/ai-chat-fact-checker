@@ -59,14 +59,14 @@ export async function sendQuery(query, documentIds = []) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       query,
-      session_id: getSessionId(),
+      conversation_id: getSessionId(),
       document_ids: documentIds,
     }),
   });
 
-  // Aggiorna session_id se il server ne manda uno nuovo
-  if (data.session_id && data.session_id !== sessionId) {
-    sessionId = data.session_id;
+  // Aggiorna l'id se il server ha creato una nuova conversazione
+  if (data.conversation_id && data.conversation_id !== sessionId) {
+    sessionId = data.conversation_id;
     localStorage.setItem('chat_session_id', sessionId);
   }
 
@@ -98,14 +98,3 @@ export function getHealth() {
   return request('/health');
 }
 
-// Funzione per pulire la sessione
-export async function clearSession() {
-  try {
-    await request(`/session/${getSessionId()}/clear`, { method: 'POST' });
-    resetSession(); // Crea nuova sessione locale
-    return true;
-  } catch (error) {
-    console.error('Error clearing session:', error);
-    return false;
-  }
-}

@@ -11,7 +11,7 @@ def test_query_without_documents(client):
     assert response.status_code == 200
     body = response.json()
     assert body["sources"] == []
-    assert body["session_id"]
+    assert body["conversation_id"]
     assert body["cached"] is False
 
 
@@ -28,7 +28,7 @@ def test_query_uses_selected_documents(client):
 
     response = client.post("/api/query", json={
         "query": "Quanti metri misura la Torre Eiffel?",
-        "session_id": "s1",
+        "conversation_id": "s1",
         "document_ids": [monumenti["id"]],
     })
     assert response.status_code == 200
@@ -48,20 +48,27 @@ def test_query_without_selection_searches_whole_library(client):
 
 
 def test_query_is_cached_on_repeat(client):
-    data = {"query": "Domanda ripetuta", "session_id": "s-cache"}
+    data = {"query": "Domanda ripetuta", "conversation_id": "s-cache"}
     first = client.post("/api/query", json=data).json()
     second = client.post("/api/query", json=data).json()
     assert first["cached"] is False
     assert second["cached"] is True
 
 
-def test_session_counts_messages(client):
-    client.post("/api/query", json={"query": "Prima domanda", "session_id": "s-hist"})
-    client.post("/api/query", json={"query": "Seconda domanda", "session_id": "s-hist"})
-    assert client.get("/api/session/s-hist").json()["message_count"] == 4
+def test_selection_is_saved_on_the_conversation(client):
+    a = upload(client, "a.pdf", ["Il Colosseo fu inaugurato nell'anno 80."])
+    upload(client, "b.pdf", ["Il Colosseo è a Roma."])
 
-    client.post("/api/session/s-hist/clear")
-    assert client.get("/api/session/s-hist").json()["message_count"] == 0
+    first = client.post("/api/query", json={"query": "Colosseo", "document_ids": [a["id"]]}).json()
+    conversation_id = first["conversation_id"]
+
+    # senza document_ids viene riusata la selezione salvata
+    second = client.post(
+        "/api/query", json={"query": "Quando fu inaugurato il Colosseo?", "conversation_id": conversation_id}
+    ).json()
+    assert {s["name"] for s in second["sources"]} == {"a.pdf"}
+    detail = client.get(f"/api/conversations/{conversation_id}").json()
+    assert detail["document_ids"] == [a["id"]]
 
 
 def test_llm_errors_are_returned_with_status(client, monkeypatch):
@@ -72,7 +79,7 @@ def test_llm_errors_are_returned_with_status(client, monkeypatch):
         raise LLMError("Troppe richieste", 429)
 
     monkeypatch.setattr(chat.ai_service, "generate_response", boom)
-    response = client.post("/api/query", json={"query": "x", "session_id": "s-err"})
+    response = client.post("/api/query", json={"query": "x", "conversation_id": "s-err"})
     assert response.status_code == 429
     assert response.json()["detail"] == "Troppe richieste"
 
@@ -83,7 +90,7 @@ def test_messages_are_persisted(client):
     from src import database
     from src.models.db_models import Message
 
-    client.post("/api/query", json={"query": "Domanda salvata", "session_id": "s-db"})
+    client.post("/api/query", json={"query": "Domanda salvata", "conversation_id": "s-db"})
 
     async def load():
         async with database.SessionLocal() as db:

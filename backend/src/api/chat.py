@@ -25,20 +25,27 @@ async def process_query(
     query = request.query.strip()
     try:
         # Recupera la conversazione o creane una nuova
-        conversation = await conversation_service.get_or_create(db, request.session_id)
-        session_id = conversation.id
+        conversation = await conversation_service.get_or_create(db, request.conversation_id)
+        conversation_id = conversation.id
 
-        # Documenti su cui verificare la risposta: quelli scelti o tutta la libreria
-        document_ids = request.document_ids or await document_service.all_document_ids(db)
+        # Documenti su cui verificare la risposta: la selezione inviata (che viene
+        # salvata sulla conversazione) o quella già salvata; se vuota tutta la libreria
+        if request.document_ids is not None:
+            selected = await conversation_service.set_document_ids(
+                db, conversation_id, request.document_ids
+            )
+        else:
+            selected = await conversation_service.get_document_ids(db, conversation_id)
+        document_ids = selected or await document_service.all_document_ids(db)
 
         # Controlla cache
-        cache_key = cache_manager.generate_key(session_id, query, document_ids)
+        cache_key = cache_manager.generate_key(conversation_id, query, document_ids)
         cached_response = await cache_manager.get(cache_key)
 
         if cached_response:
             answer, sources, cached = cached_response["answer"], cached_response["sources"], True
         else:
-            history = await conversation_service.get_history(db, session_id)
+            history = await conversation_service.get_history(db, conversation_id)
             chunks = await document_service.get_chunks(db, document_ids)
             answer, source_models = await ai_service.generate_response(
                 query, chunks, history=history
@@ -51,12 +58,18 @@ async def process_query(
 
         # Salva domanda e risposta
         await conversation_service.add_message(db, conversation, "user", query)
-        await conversation_service.add_message(
+        message = await conversation_service.add_message(
             db, conversation, "assistant", answer, sources=sources, cached=cached
         )
         await db.commit()
 
-        return QueryResponse(answer=answer, sources=sources, session_id=session_id, cached=cached)
+        return QueryResponse(
+            answer=answer,
+            sources=sources,
+            conversation_id=conversation_id,
+            message_id=message.id,
+            cached=cached,
+        )
 
     except LLMError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e))
