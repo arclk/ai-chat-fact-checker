@@ -1,30 +1,5 @@
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
-// Gestione Session ID
-let sessionId = localStorage.getItem('chat_session_id');
-
-// Genera nuovo session ID se non esiste
-if (!sessionId) {
-  sessionId = generateSessionId();
-  localStorage.setItem('chat_session_id', sessionId);
-}
-
-function generateSessionId() {
-  return 'session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-}
-
-// Funzione per ottenere/creare session ID
-export function getSessionId() {
-  return sessionId;
-}
-
-// Funzione per resettare la sessione
-export function resetSession() {
-  sessionId = generateSessionId();
-  localStorage.setItem('chat_session_id', sessionId);
-  return sessionId;
-}
-
 // Errore con il messaggio restituito dal backend (campo "detail" di FastAPI)
 export class ApiError extends Error {
   constructor(message, status) {
@@ -52,25 +27,41 @@ async function request(path, options = {}) {
   return response.status === 204 ? null : response.json();
 }
 
-// Funzione principale per inviare query
-export async function sendQuery(query, documentIds = []) {
-  const data = await request('/query', {
-    method: 'POST',
+function jsonBody(method, data) {
+  return {
+    method,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      query,
-      conversation_id: getSessionId(),
-      document_ids: documentIds,
-    }),
-  });
+    body: JSON.stringify(data),
+  };
+}
 
-  // Aggiorna l'id se il server ha creato una nuova conversazione
-  if (data.conversation_id && data.conversation_id !== sessionId) {
-    sessionId = data.conversation_id;
-    localStorage.setItem('chat_session_id', sessionId);
-  }
+// ============= Chat =============
 
-  return data;
+// Senza conversationId il backend crea una nuova conversazione
+export function sendQuery(query, { conversationId = null, documentIds = [] } = {}) {
+  return request('/query', jsonBody('POST', {
+    query,
+    conversation_id: conversationId,
+    document_ids: documentIds,
+  }));
+}
+
+// ============= Conversazioni =============
+
+export function listConversations() {
+  return request('/conversations');
+}
+
+export function getConversation(conversationId) {
+  return request(`/conversations/${conversationId}`);
+}
+
+export function updateConversation(conversationId, data) {
+  return request(`/conversations/${conversationId}`, jsonBody('PATCH', data));
+}
+
+export function deleteConversation(conversationId) {
+  return request(`/conversations/${conversationId}`, { method: 'DELETE' });
 }
 
 // ============= Documenti =============
@@ -97,4 +88,3 @@ export function documentFileUrl(documentId) {
 export function getHealth() {
   return request('/health');
 }
-

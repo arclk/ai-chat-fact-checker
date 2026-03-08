@@ -1,23 +1,83 @@
 import { useState, useRef, useEffect } from 'react';
 import Message from './Message';
 import SourceModal from './SourceModal';
-import { sendQuery, resetSession, getSessionId } from '../services/api';
-import { Send, Paperclip, X, MessageSquarePlus, Loader2 } from 'lucide-react';
+import { sendQuery, getConversation } from '../services/api';
+import { Send, Paperclip, X, Loader2, ShieldCheck } from 'lucide-react';
 
-function Chat({ library, selectedIds, onSelectionChange }) {
+// Messaggio salvato sul server -> formato usato dai componenti
+function fromServer(message) {
+  return {
+    id: message.id,
+    text: message.content,
+    sender: message.role,
+    sources: message.sources,
+    cached: message.role === 'assistant' ? message.cached : undefined,
+  };
+}
+
+function Chat({
+  conversationId,
+  conversation,
+  library,
+  selectedIds,
+  onSelectionChange,
+  onSelectionLoaded,
+  onConversationCreated,
+  onActivity,
+}) {
   const [messages, setMessages] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [input, setInput] = useState('');
   const { documents, uploading, error: uploadError } = library;
   // Documenti selezionati per la verifica (vuoto = tutta la libreria)
   const selectedDocs = documents.filter(doc => selectedIds.includes(doc.id));
   const [loading, setLoading] = useState(false);
   const [selectedSource, setSelectedSource] = useState(null);
-  const [currentSessionId, setCurrentSessionId] = useState(getSessionId());
 
   // Refs
   const fileInputRef = useRef();
   const textInputRef = useRef();
   const messagesEndRef = useRef();
+  // Conversazione appena creata dal primo messaggio: non serve ricaricarla
+  const justCreatedRef = useRef(null);
+  // Conversazione visualizzata, per ignorare risposte arrivate dopo un cambio chat
+  const activeRef = useRef(conversationId);
+
+  // Carica i messaggi quando cambia la conversazione
+  useEffect(() => {
+    activeRef.current = conversationId;
+    setSelectedSource(null);
+
+    if (!conversationId) {
+      setMessages([]);
+      return;
+    }
+    if (justCreatedRef.current === conversationId) {
+      justCreatedRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingHistory(true);
+    getConversation(conversationId)
+      .then((detail) => {
+        if (cancelled) return;
+        setMessages(detail.messages.map(fromServer));
+        onSelectionLoaded(detail.document_ids);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setMessages([{ id: 'load-error', text: error.message, sender: 'assistant', error: true }]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingHistory(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId]);
 
   // Auto-focus dopo che loading diventa false (risposta ricevuta)
   useEffect(() => {
@@ -43,7 +103,6 @@ function Chat({ library, selectedIds, onSelectionChange }) {
       text: input,
       sender: 'user',
       files: selectedDocs,
-      sessionId: currentSessionId
     };
     setMessages(prev => [...prev, userMessage]);
 
@@ -53,25 +112,30 @@ function Chat({ library, selectedIds, onSelectionChange }) {
     setInput('');
     setLoading(true);
 
+    const sentFrom = conversationId;
     try {
-      const response = await sendQuery(query, documentIds);
+      const response = await sendQuery(query, { conversationId, documentIds });
+      onActivity();
+
+      // L'utente ha cambiato chat nel frattempo: la risposta è comunque salvata
+      if (activeRef.current !== sentFrom) return;
+
+      if (!sentFrom) {
+        justCreatedRef.current = response.conversation_id;
+        onConversationCreated(response.conversation_id);
+      }
 
       // Aggiungi risposta AI
       setMessages(prev => [...prev, {
-        id: Date.now() + 1,
+        id: response.message_id,
         text: response.answer,
         sender: 'assistant',
         sources: response.sources,
-        sessionId: response.conversation_id,
         cached: response.cached
       }]);
-
-      // Aggiorna session ID se cambiato
-      if (response.conversation_id !== currentSessionId) {
-        setCurrentSessionId(response.conversation_id);
-      }
     } catch (error) {
       console.error('Error:', error);
+      if (activeRef.current !== sentFrom) return;
       setMessages(prev => [...prev, {
         id: Date.now() + 1,
         text: error.status ? error.message : 'Errore nella comunicazione con il server.',
@@ -89,16 +153,6 @@ function Chat({ library, selectedIds, onSelectionChange }) {
       e.preventDefault();
       handleSend();
     }
-  };
-
-  // Funzione per iniziare nuova chat
-  const startNewChat = () => {
-    const newSessionId = resetSession();
-    setCurrentSessionId(newSessionId);
-    setMessages([]);
-    onSelectionChange([]);
-    setInput('');
-    setTimeout(() => textInputRef.current?.focus(), 100);
   };
 
   // I file vengono caricati nella libreria e selezionati per la conversazione
@@ -135,26 +189,26 @@ function Chat({ library, selectedIds, onSelectionChange }) {
 
   return (
     <div className="chat-container">
-      {/* Header con info sessione */}
+      {/* Titolo conversazione */}
       <div className="chat-header">
-        <div className="session-info">
-          <span className="session-label">Sessione:</span>
-          <span className="session-id" title={currentSessionId}>
-            {currentSessionId}
-          </span>
-        </div>
-        <button
-          className="new-chat-btn"
-          onClick={startNewChat}
-          title="Nuova conversazione"
-        >
-          <MessageSquarePlus size={18} />
-          Nuova Chat
-        </button>
+        <h2 className="chat-title">
+          {conversation?.title || 'Nuova conversazione'}
+        </h2>
       </div>
 
       {/* Messages */}
       <div className="messages">
+        {loadingHistory && <div className="loading">Caricamento conversazione...</div>}
+        {!loadingHistory && messages.length === 0 && !loading && (
+          <div className="empty-chat">
+            <ShieldCheck size={40} />
+            <h3>Chiedi e verifica</h3>
+            <p>
+              Carica i tuoi PDF dalla graffetta o dal pannello Documenti: ogni risposta
+              riporta le citazioni [n] agli estratti da cui proviene.
+            </p>
+          </div>
+        )}
         {messages.map(msg => (
           <Message
             key={msg.id}
