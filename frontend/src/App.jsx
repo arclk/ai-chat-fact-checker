@@ -5,7 +5,7 @@ import Sidebar from './components/Sidebar';
 import DocumentsPanel from './components/DocumentsPanel';
 import { useDocuments } from './hooks/useDocuments';
 import { useConversations } from './hooks/useConversations';
-import { updateConversation } from './services/api';
+import { updateConversation, deleteConversation } from './services/api';
 import './App.css';
 
 function App() {
@@ -39,6 +39,25 @@ function App() {
     setShowSidebar(false);
   };
 
+  const renameConversation = async (id, title) => {
+    try {
+      await updateConversation(id, { title });
+      chats.refresh();
+    } catch (err) {
+      window.alert(err.message);
+    }
+  };
+
+  const removeConversation = async (id) => {
+    try {
+      await deleteConversation(id);
+      if (id === chats.activeId) newConversation();
+      chats.refresh();
+    } catch (err) {
+      window.alert(err.message);
+    }
+  };
+
   const newConversation = () => {
     chats.setActiveId(null);
     setSelectedIds([]);
@@ -60,6 +79,8 @@ function App() {
           open={showSidebar}
           onSelect={selectConversation}
           onNew={newConversation}
+          onRename={renameConversation}
+          onDelete={removeConversation}
         />
         <Chat
           conversationId={chats.activeId}

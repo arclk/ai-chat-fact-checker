@@ -264,6 +264,43 @@ body {
   color: #64748b;
 }
 
+.conversation-actions {
+  display: none;
+  gap: 0.125rem;
+  flex-shrink: 0;
+}
+
+.conversation-actions .icon-btn {
+  padding: 0.25rem;
+}
+
+.conversation-item:hover .conversation-actions,
+.conversation-item:focus-within .conversation-actions {
+  display: inline-flex;
+}
+
+.conversation-item:hover .conversation-date,
+.conversation-item:focus-within .conversation-date {
+  display: none;
+}
+
+.conversation-item.editing {
+  background: #1e293b;
+  cursor: default;
+}
+
+.rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.25rem 0.5rem;
+  background: #0f172a;
+  border: 1px solid #f97316;
+  border-radius: 0.375rem;
+  color: #fff;
+  font-size: 0.85rem;
+  outline: none;
+}
+
 /* ============================================
    MESSAGES AREA
    ============================================ */
