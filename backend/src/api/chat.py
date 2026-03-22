@@ -56,7 +56,9 @@ async def process_query(
                 cache_key, {"answer": answer, "sources": sources}, ttl=settings.CACHE_TTL
             )
 
-        # Salva domanda e risposta
+        # Salva domanda e risposta; la prima domanda diventa il titolo
+        if not conversation.title:
+            conversation.title = conversation_service.make_title(query)
         await conversation_service.add_message(db, conversation, "user", query)
         message = await conversation_service.add_message(
             db, conversation, "assistant", answer, sources=sources, cached=cached

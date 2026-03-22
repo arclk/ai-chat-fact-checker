@@ -7,6 +7,15 @@ from src.models.db_models import Conversation, Document, Message, conversation_d
 from src.services.llm import ChatMessage
 
 
+def make_title(text: str, max_length: int = 60) -> str:
+    """Titolo leggibile dalla prima domanda: una riga, troncata su un confine di parola"""
+    title = " ".join(text.split())
+    if len(title) <= max_length:
+        return title
+    cut = title[:max_length].rsplit(" ", 1)[0] or title[:max_length]
+    return cut.rstrip(" ,;:.") + "…"
+
+
 async def get_or_create(db: AsyncSession, conversation_id: str | None) -> Conversation:
     if conversation_id:
         conversation = await db.get(Conversation, conversation_id)

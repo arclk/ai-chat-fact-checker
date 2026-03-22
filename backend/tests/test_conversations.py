@@ -65,3 +65,28 @@ def test_unknown_conversation_returns_404(client):
     assert client.get("/api/conversations/nope").status_code == 404
     assert client.patch("/api/conversations/nope", json={"title": "x"}).status_code == 404
     assert client.delete("/api/conversations/nope").status_code == 404
+
+
+def test_first_question_becomes_title(client):
+    conversation_id = client.post(
+        "/api/query", json={"query": "Quali sono le   scadenze\ndel contratto?"}
+    ).json()["conversation_id"]
+    client.post("/api/query", json={"query": "Altra domanda", "conversation_id": conversation_id})
+
+    detail = client.get(f"/api/conversations/{conversation_id}").json()
+    assert detail["title"] == "Quali sono le scadenze del contratto?"
+
+
+def test_existing_title_is_kept(client):
+    conversation = client.post("/api/conversations", json={"title": "Mio titolo"}).json()
+    client.post("/api/query", json={"query": "Ciao", "conversation_id": conversation["id"]})
+    assert client.get(f"/api/conversations/{conversation['id']}").json()["title"] == "Mio titolo"
+
+
+def test_make_title_truncates_on_word_boundary():
+    from src.services.conversation_service import make_title
+
+    title = make_title("parola " * 20, max_length=30)
+    assert title.endswith("…")
+    assert len(title) <= 31
+    assert "parol…" not in title
