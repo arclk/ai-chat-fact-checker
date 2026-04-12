@@ -25,6 +25,11 @@ def tmp_upload_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def test_secret(monkeypatch):
+    monkeypatch.setattr(settings, "JWT_SECRET", "test-secret-" + "x" * 40)
+
+
+@pytest.fixture(autouse=True)
 def tmp_database(tmp_path):
     # Database SQLite isolato per ogni test
     database.configure(f"sqlite+aiosqlite:///{tmp_path}/test.db")

@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
 
-from src.api import chat, conversations, documents, health
+from src.api import auth, chat, conversations, documents, health
 from src.config import settings
 from src.database import init_db, close_db
 from src.services.cache_service import cache_manager
@@ -45,6 +45,7 @@ async def root():
 
 # Include routers
 app.include_router(health.router, prefix="/api")
+app.include_router(auth.router, prefix="/api")
 app.include_router(conversations.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(documents.router, prefix="/api")

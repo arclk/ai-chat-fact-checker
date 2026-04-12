@@ -18,8 +18,15 @@ class Settings(BaseSettings):
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
 
     # Database
+    DATA_DIR: Path = Path("data")
     DATABASE_URL: str = "sqlite+aiosqlite:///./data/app.db"
     DB_ECHO: bool = False
+
+    # Autenticazione
+    # Se vuoto viene generato e salvato in DATA_DIR/.jwt_secret
+    JWT_SECRET: str | None = None
+    JWT_ALGORITHM: str = "HS256"
+    JWT_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 giorni
 
     # Files
     UPLOAD_DIR: Path = Path("uploads")

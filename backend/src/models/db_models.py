@@ -28,6 +28,15 @@ class UTCDateTime(TypeDecorator):
         return value
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+
+
 # Documenti selezionati per ogni conversazione
 conversation_documents = Table(
     "conversation_documents",
