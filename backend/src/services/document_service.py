@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import settings
-from src.models.db_models import Document, DocumentChunk
+from src.models.db_models import Document, DocumentChunk, User
 from src.services.chunking import chunk_pages
 from src.services.pdf_service import PDFProcessingError, extract_pages
 from src.utils.helpers import sanitize_filename
@@ -16,7 +16,7 @@ from src.utils.helpers import sanitize_filename
 logger = logging.getLogger(__name__)
 
 
-async def ingest_upload(db: AsyncSession, file: UploadFile) -> Document:
+async def ingest_upload(db: AsyncSession, file: UploadFile, user: User) -> Document:
     """Valida, salva ed estrae il testo di un PDF caricato, creando documento e chunk"""
     file_ext = Path(file.filename or "").suffix.lower()
     if file_ext not in settings.ALLOWED_EXTENSIONS:
@@ -42,6 +42,7 @@ async def ingest_upload(db: AsyncSession, file: UploadFile) -> Document:
 
     document = Document(
         id=doc_id,
+        user_id=user.id,
         filename=file.filename,
         stored_path=str(file_path),
         size=len(content),
@@ -61,19 +62,26 @@ async def delete_document(db: AsyncSession, document: Document) -> None:
     await db.delete(document)
 
 
-async def all_document_ids(db: AsyncSession) -> list[str]:
-    result = await db.execute(select(Document.id))
+async def get_owned(db: AsyncSession, user: User, document_id: str) -> Document:
+    document = await db.get(Document, document_id)
+    if document is None or document.user_id != user.id:
+        raise HTTPException(404, "Documento non trovato")
+    return document
+
+
+async def all_document_ids(db: AsyncSession, user: User) -> list[str]:
+    result = await db.execute(select(Document.id).where(Document.user_id == user.id))
     return list(result.scalars().all())
 
 
-async def get_chunks(db: AsyncSession, document_ids: list[str]) -> list[dict]:
-    """Chunk dei documenti indicati nel formato usato dal retrieval"""
+async def get_chunks(db: AsyncSession, user: User, document_ids: list[str]) -> list[dict]:
+    """Chunk dei documenti indicati (solo se dell'utente) nel formato usato dal retrieval"""
     if not document_ids:
         return []
     result = await db.execute(
         select(DocumentChunk, Document.filename)
         .join(Document)
-        .where(DocumentChunk.document_id.in_(document_ids))
+        .where(DocumentChunk.document_id.in_(document_ids), Document.user_id == user.id)
         .order_by(DocumentChunk.document_id, DocumentChunk.chunk_index)
     )
     return [

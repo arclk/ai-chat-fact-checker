@@ -27,6 +27,7 @@ def tmp_upload_dir(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def test_secret(monkeypatch):
     monkeypatch.setattr(settings, "JWT_SECRET", "test-secret-" + "x" * 40)
+    monkeypatch.setattr(settings, "BCRYPT_ROUNDS", 4)  # hashing veloce nei test
 
 
 @pytest.fixture(autouse=True)
@@ -37,6 +38,18 @@ def tmp_database(tmp_path):
 
 
 @pytest.fixture
-def client():
+def anon_client():
     with TestClient(app) as c:
         yield c
+
+
+def auth_headers(client: TestClient, email: str, password: str = "password-di-test") -> dict:
+    response = client.post("/api/auth/register", json={"email": email, "password": password})
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+@pytest.fixture
+def client(anon_client):
+    """Client autenticato con un utente di test"""
+    anon_client.headers.update(auth_headers(anon_client, "tester@example.com"))
+    return anon_client

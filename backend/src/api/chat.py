@@ -4,7 +4,8 @@ import logging
 
 from src.config import settings
 from src.database import get_db
-from src.dependencies import verify_rate_limit
+from src.dependencies import get_current_user, verify_rate_limit
+from src.models.db_models import User
 from src.models.models import QueryRequest, QueryResponse
 from src.services import conversation_service, document_service
 from src.services.ai_service import AIService
@@ -19,24 +20,29 @@ ai_service = AIService()
 @router.post("/query", response_model=QueryResponse)
 async def process_query(
     request: QueryRequest,
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _=Depends(verify_rate_limit),
 ):
     query = request.query.strip()
-    try:
-        # Recupera la conversazione o creane una nuova
-        conversation = await conversation_service.get_or_create(db, request.conversation_id)
-        conversation_id = conversation.id
 
+    # Recupera la conversazione dell'utente o creane una nuova
+    if request.conversation_id:
+        conversation = await conversation_service.get_owned(db, user, request.conversation_id)
+    else:
+        conversation = await conversation_service.create(db, user)
+    conversation_id = conversation.id
+
+    try:
         # Documenti su cui verificare la risposta: la selezione inviata (che viene
         # salvata sulla conversazione) o quella già salvata; se vuota tutta la libreria
         if request.document_ids is not None:
             selected = await conversation_service.set_document_ids(
-                db, conversation_id, request.document_ids
+                db, conversation, request.document_ids
             )
         else:
             selected = await conversation_service.get_document_ids(db, conversation_id)
-        document_ids = selected or await document_service.all_document_ids(db)
+        document_ids = selected or await document_service.all_document_ids(db, user)
 
         # Controlla cache
         cache_key = cache_manager.generate_key(conversation_id, query, document_ids)
@@ -46,7 +52,7 @@ async def process_query(
             answer, sources, cached = cached_response["answer"], cached_response["sources"], True
         else:
             history = await conversation_service.get_history(db, conversation_id)
-            chunks = await document_service.get_chunks(db, document_ids)
+            chunks = await document_service.get_chunks(db, user, document_ids)
             answer, source_models = await ai_service.generate_response(
                 query, chunks, history=history
             )

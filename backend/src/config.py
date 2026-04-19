@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     JWT_SECRET: str | None = None
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 giorni
+    BCRYPT_ROUNDS: int = 12
 
     # Files
     UPLOAD_DIR: Path = Path("uploads")

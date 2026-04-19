@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 
+from fastapi import HTTPException
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.db_models import Conversation, Document, Message, conversation_documents
+from src.models.db_models import Conversation, Document, Message, User, conversation_documents
 from src.services.llm import ChatMessage
 
 
@@ -16,25 +17,31 @@ def make_title(text: str, max_length: int = 60) -> str:
     return cut.rstrip(" ,;:.") + "…"
 
 
-async def get_or_create(db: AsyncSession, conversation_id: str | None) -> Conversation:
-    if conversation_id:
-        conversation = await db.get(Conversation, conversation_id)
-        if conversation:
-            return conversation
-    conversation = Conversation(id=conversation_id) if conversation_id else Conversation()
+async def get_owned(db: AsyncSession, user: User, conversation_id: str) -> Conversation:
+    """Conversazione dell'utente; 404 anche se esiste ma appartiene ad altri"""
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None or conversation.user_id != user.id:
+        raise HTTPException(404, "Conversazione non trovata")
+    return conversation
+
+
+async def create(db: AsyncSession, user: User, title: str | None = None) -> Conversation:
+    conversation = Conversation(user_id=user.id, title=title)
     db.add(conversation)
     await db.flush()
     return conversation
 
 
-async def list_with_counts(db: AsyncSession) -> list[tuple[Conversation, int]]:
+async def list_with_counts(db: AsyncSession, user: User) -> list[tuple[Conversation, int]]:
     message_count = (
         select(func.count(Message.id))
         .where(Message.conversation_id == Conversation.id)
         .scalar_subquery()
     )
     result = await db.execute(
-        select(Conversation, message_count).order_by(Conversation.updated_at.desc())
+        select(Conversation, message_count)
+        .where(Conversation.user_id == user.id)
+        .order_by(Conversation.updated_at.desc())
     )
     return list(result.all())
 
@@ -83,13 +90,6 @@ async def get_history(db: AsyncSession, conversation_id: str, limit: int = 20) -
     return [{"role": r.role, "content": r.content} for r in rows]
 
 
-async def count_messages(db: AsyncSession, conversation_id: str) -> int:
-    result = await db.execute(
-        select(func.count()).select_from(Message).where(Message.conversation_id == conversation_id)
-    )
-    return result.scalar_one()
-
-
 async def get_document_ids(db: AsyncSession, conversation_id: str) -> list[str]:
     result = await db.execute(
         select(conversation_documents.c.document_id)
@@ -98,20 +98,26 @@ async def get_document_ids(db: AsyncSession, conversation_id: str) -> list[str]:
     return list(result.scalars().all())
 
 
-async def set_document_ids(db: AsyncSession, conversation_id: str, document_ids: list[str]) -> list[str]:
-    """Salva la selezione di documenti della conversazione (ignorando id inesistenti)"""
+async def set_document_ids(db: AsyncSession, conversation: Conversation, document_ids: list[str]) -> list[str]:
+    """Salva la selezione di documenti della conversazione, ignorando id
+    inesistenti o di documenti che non appartengono al proprietario"""
     valid = []
     if document_ids:
-        result = await db.execute(select(Document.id).where(Document.id.in_(document_ids)))
+        result = await db.execute(
+            select(Document.id).where(
+                Document.id.in_(document_ids),
+                Document.user_id == conversation.user_id,
+            )
+        )
         existing = set(result.scalars().all())
         valid = [d for d in dict.fromkeys(document_ids) if d in existing]
 
     await db.execute(
-        delete(conversation_documents).where(conversation_documents.c.conversation_id == conversation_id)
+        delete(conversation_documents).where(conversation_documents.c.conversation_id == conversation.id)
     )
     if valid:
         await db.execute(
             insert(conversation_documents),
-            [{"conversation_id": conversation_id, "document_id": d} for d in valid],
+            [{"conversation_id": conversation.id, "document_id": d} for d in valid],
         )
     return valid

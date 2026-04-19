@@ -28,7 +28,6 @@ def test_query_uses_selected_documents(client):
 
     response = client.post("/api/query", json={
         "query": "Quanti metri misura la Torre Eiffel?",
-        "conversation_id": "s1",
         "document_ids": [monumenti["id"]],
     })
     assert response.status_code == 200
@@ -48,8 +47,8 @@ def test_query_without_selection_searches_whole_library(client):
 
 
 def test_query_is_cached_on_repeat(client):
-    data = {"query": "Domanda ripetuta", "conversation_id": "s-cache"}
-    first = client.post("/api/query", json=data).json()
+    first = client.post("/api/query", json={"query": "Domanda ripetuta"}).json()
+    data = {"query": "Domanda ripetuta", "conversation_id": first["conversation_id"]}
     second = client.post("/api/query", json=data).json()
     assert first["cached"] is False
     assert second["cached"] is True
@@ -79,7 +78,7 @@ def test_llm_errors_are_returned_with_status(client, monkeypatch):
         raise LLMError("Troppe richieste", 429)
 
     monkeypatch.setattr(chat.ai_service, "generate_response", boom)
-    response = client.post("/api/query", json={"query": "x", "conversation_id": "s-err"})
+    response = client.post("/api/query", json={"query": "x"})
     assert response.status_code == 429
     assert response.json()["detail"] == "Troppe richieste"
 
@@ -90,13 +89,22 @@ def test_messages_are_persisted(client):
     from src import database
     from src.models.db_models import Message
 
-    client.post("/api/query", json={"query": "Domanda salvata", "conversation_id": "s-db"})
+    conversation_id = client.post("/api/query", json={"query": "Domanda salvata"}).json()["conversation_id"]
 
     async def load():
         async with database.SessionLocal() as db:
-            rows = await db.execute(select(Message).where(Message.conversation_id == "s-db"))
+            rows = await db.execute(select(Message).where(Message.conversation_id == conversation_id))
             return rows.scalars().all()
 
     messages = asyncio.run(load())
     assert [m.role for m in messages] == ["user", "assistant"]
     assert messages[0].content == "Domanda salvata"
+
+
+def test_query_requires_authentication(anon_client):
+    assert anon_client.post("/api/query", json={"query": "Ciao"}).status_code == 401
+
+
+def test_unknown_conversation_id_is_rejected(client):
+    response = client.post("/api/query", json={"query": "Ciao", "conversation_id": "inesistente"})
+    assert response.status_code == 404
