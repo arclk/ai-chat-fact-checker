@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MessageSquare, MessageSquarePlus, Pencil, Trash2, Check, X } from 'lucide-react';
+import { MessageSquare, MessageSquarePlus, Pencil, Trash2, Check, X, LogOut } from 'lucide-react';
 
 function formatDate(iso) {
   const date = new Date(iso);
@@ -81,7 +81,9 @@ function ConversationItem({ conversation, active, onSelect, onRename, onDelete }
   );
 }
 
-function Sidebar({ conversations, activeId, loading, onSelect, onNew, onRename, onDelete, open }) {
+function Sidebar({
+  conversations, activeId, loading, onSelect, onNew, onRename, onDelete, open, user, onLogout,
+}) {
   return (
     <nav className={`sidebar ${open ? 'open' : ''}`}>
       <button className="new-chat-btn sidebar-new" onClick={onNew}>
@@ -104,6 +106,14 @@ function Sidebar({ conversations, activeId, loading, onSelect, onNew, onRename, 
             onDelete={onDelete}
           />
         ))}
+      </div>
+
+      <div className="sidebar-footer">
+        <span className="user-avatar">{user.email[0].toUpperCase()}</span>
+        <span className="user-email" title={user.email}>{user.email}</span>
+        <button className="icon-btn" onClick={onLogout} title="Esci" aria-label="Esci">
+          <LogOut size={16} />
+        </button>
       </div>
     </nav>
   );

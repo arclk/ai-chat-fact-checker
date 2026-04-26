@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listConversations } from '../services/api';
 
-const ACTIVE_KEY = 'active_conversation_id';
-
-function readActiveId() {
+function readActiveId(key) {
   try {
-    return localStorage.getItem(ACTIVE_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-// Elenco conversazioni + conversazione attiva (null = nuova chat non ancora salvata)
-export function useConversations() {
+// Elenco conversazioni + conversazione attiva (null = nuova chat non ancora salvata).
+// La conversazione attiva è ricordata separatamente per ogni utente.
+export function useConversations(userId) {
+  const ACTIVE_KEY = `active_conversation_id:${userId}`;
   const [conversations, setConversations] = useState([]);
-  const [activeId, setActiveIdState] = useState(readActiveId);
+  const [activeId, setActiveIdState] = useState(() => readActiveId(ACTIVE_KEY));
   const [loading, setLoading] = useState(true);
 
   const setActiveId = useCallback((id) => {
@@ -25,7 +25,7 @@ export function useConversations() {
     } catch {
       // storage non disponibile: la selezione vale solo per questa visita
     }
-  }, []);
+  }, [ACTIVE_KEY]);
 
   const refresh = useCallback(async () => {
     try {

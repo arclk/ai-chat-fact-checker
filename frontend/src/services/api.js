@@ -1,4 +1,37 @@
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+const TOKEN_KEY = 'auth_token';
+
+// ============= Token di accesso =============
+
+let authToken = readToken();
+let unauthorizedHandler = null;
+
+function readToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function getToken() {
+  return authToken;
+}
+
+export function setToken(token) {
+  authToken = token;
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // storage non disponibile: il token resta valido solo in memoria
+  }
+}
+
+// Chiamato quando il backend risponde 401 (token scaduto o non valido)
+export function onUnauthorized(handler) {
+  unauthorizedHandler = handler;
+}
 
 // Errore con il messaggio restituito dal backend (campo "detail" di FastAPI)
 export class ApiError extends Error {
@@ -19,11 +52,23 @@ async function toApiError(response) {
   return new ApiError(message, response.status);
 }
 
-async function request(path, options = {}) {
-  const response = await fetch(`${API_URL}${path}`, options);
+async function rawRequest(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+
+  const response = await fetch(`${API_URL}${path}`, { ...options, headers });
   if (!response.ok) {
-    throw await toApiError(response);
+    const error = await toApiError(response);
+    if (response.status === 401 && authToken && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+    throw error;
   }
+  return response;
+}
+
+async function request(path, options = {}) {
+  const response = await rawRequest(path, options);
   return response.status === 204 ? null : response.json();
 }
 
@@ -33,6 +78,20 @@ function jsonBody(method, data) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   };
+}
+
+// ============= Autenticazione =============
+
+export function login(email, password) {
+  return request('/auth/login', jsonBody('POST', { email, password }));
+}
+
+export function register(email, password) {
+  return request('/auth/register', jsonBody('POST', { email, password }));
+}
+
+export function getMe() {
+  return request('/auth/me');
 }
 
 // ============= Chat =============
@@ -80,8 +139,20 @@ export function deleteDocument(documentId) {
   return request(`/documents/${documentId}`, { method: 'DELETE' });
 }
 
-export function documentFileUrl(documentId) {
-  return `${API_URL}/documents/${documentId}/file`;
+// Il PDF richiede il token, quindi lo scarichiamo e lo apriamo come blob.
+// La finestra va aperta subito (nel click) per non essere bloccata dal browser.
+export async function openDocumentFile(documentId) {
+  const win = window.open('', '_blank');
+  try {
+    const response = await rawRequest(`/documents/${documentId}/file`);
+    const url = URL.createObjectURL(await response.blob());
+    if (win) win.location.href = url;
+    else window.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (error) {
+    win?.close();
+    throw error;
+  }
 }
 
 // Health check

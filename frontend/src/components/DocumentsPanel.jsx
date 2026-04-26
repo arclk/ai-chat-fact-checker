@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { FileText, Upload, Trash2, ExternalLink, X, Loader2 } from 'lucide-react';
-import { documentFileUrl } from '../services/api';
+import { openDocumentFile } from '../services/api';
 
 function formatSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -115,15 +115,16 @@ function DocumentsPanel({ library, selectedIds, onSelectionChange, onClose }) {
                 {doc.chunk_count === 0 && ' · nessun testo estratto'}
               </span>
             </div>
-            <a
+            <button
               className="icon-btn"
-              href={documentFileUrl(doc.id)}
-              target="_blank"
-              rel="noopener noreferrer"
+              onClick={(e) => {
+                e.preventDefault();
+                openDocumentFile(doc.id).catch((err) => window.alert(err.message));
+              }}
               title="Apri PDF"
             >
               <ExternalLink size={16} />
-            </a>
+            </button>
             <button
               className="icon-btn danger"
               onClick={(e) => { e.preventDefault(); handleDelete(doc); }}
