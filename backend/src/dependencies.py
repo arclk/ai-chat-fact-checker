@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta
+import math
+import time
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer
@@ -11,10 +12,6 @@ from src.services.auth_service import decode_access_token
 
 # tokenUrl abilita il pulsante "Authorize" della documentazione Swagger
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token")
-
-# Rate limiting storage
-rate_limit_storage = {}
-
 
 async def get_current_user(
     token: str = Depends(oauth2_scheme),
@@ -34,28 +31,45 @@ async def get_current_user(
     return user
 
 
-async def verify_rate_limit(request: Request):
-    client_ip = request.client.host
-    now = datetime.now()
+class RateLimiter:
+    """Finestra fissa di 60 secondi per chiave (utente o IP), in memoria"""
 
-    # Pulisci entries vecchie
-    expired = [
-        ip for ip, data in rate_limit_storage.items()
-        if data["reset_time"] < now
-    ]
-    for ip in expired:
-        del rate_limit_storage[ip]
+    def __init__(self, window_seconds: int = 60):
+        self.window = window_seconds
+        self._hits: dict[str, tuple[float, int]] = {}
 
-    # Controlla rate limit
-    if client_ip in rate_limit_storage:
-        data = rate_limit_storage[client_ip]
-        if data["count"] >= settings.RATE_LIMIT:
-            raise HTTPException(429, "Rate limit exceeded")
-        data["count"] += 1
-    else:
-        rate_limit_storage[client_ip] = {
-            "count": 1,
-            "reset_time": now + timedelta(minutes=1)
-        }
+    def hit(self, key: str, limit: int) -> None:
+        now = time.monotonic()
+        # pulizia delle finestre scadute
+        expired = [k for k, (start, _) in self._hits.items() if now - start >= self.window]
+        for k in expired:
+            del self._hits[k]
 
-    return True
+        start, count = self._hits.get(key, (now, 0))
+        if count >= limit:
+            retry_after = max(1, math.ceil(self.window - (now - start)))
+            raise HTTPException(
+                status_code=429,
+                detail="Troppe richieste, riprova tra qualche secondo",
+                headers={"Retry-After": str(retry_after)},
+            )
+        self._hits[key] = (start, count + 1)
+
+    def reset(self) -> None:
+        self._hits.clear()
+
+
+query_limiter = RateLimiter()
+auth_limiter = RateLimiter()
+
+
+async def verify_rate_limit(user: User = Depends(get_current_user)) -> User:
+    """Limita le richieste di chat per utente"""
+    query_limiter.hit(user.id, settings.RATE_LIMIT)
+    return user
+
+
+async def verify_auth_rate_limit(request: Request) -> None:
+    """Limita i tentativi di login/registrazione per IP (contro il brute force)"""
+    client_ip = request.client.host if request.client else "unknown"
+    auth_limiter.hit(client_ip, settings.AUTH_RATE_LIMIT)

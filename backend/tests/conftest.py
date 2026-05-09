@@ -37,6 +37,14 @@ def tmp_database(tmp_path):
     yield
 
 
+@pytest.fixture(autouse=True)
+def reset_rate_limits():
+    from src.dependencies import auth_limiter, query_limiter
+
+    query_limiter.reset()
+    auth_limiter.reset()
+
+
 @pytest.fixture
 def anon_client():
     with TestClient(app) as c:

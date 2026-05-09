@@ -4,7 +4,7 @@ import logging
 
 from src.config import settings
 from src.database import get_db
-from src.dependencies import get_current_user, verify_rate_limit
+from src.dependencies import verify_rate_limit
 from src.models.db_models import User
 from src.models.models import QueryRequest, QueryResponse
 from src.services import conversation_service, document_service
@@ -20,9 +20,8 @@ ai_service = AIService()
 @router.post("/query", response_model=QueryResponse)
 async def process_query(
     request: QueryRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(verify_rate_limit),
     db: AsyncSession = Depends(get_db),
-    _=Depends(verify_rate_limit),
 ):
     query = request.query.strip()
 

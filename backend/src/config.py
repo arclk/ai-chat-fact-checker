@@ -50,7 +50,8 @@ class Settings(BaseSettings):
     CACHE_TTL: int = 3600  # 1 ora
 
     # Rate limiting
-    RATE_LIMIT: int = 60  # richieste al minuto
+    RATE_LIMIT: int = 60  # query al minuto per utente
+    AUTH_RATE_LIMIT: int = 10  # tentativi di login/registrazione al minuto per IP
 
 
 settings = Settings()
