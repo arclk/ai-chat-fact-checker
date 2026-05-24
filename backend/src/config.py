@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     CHUNK_SIZE: int = 1000  # caratteri
     CHUNK_OVERLAP: int = 200
 
+    # Embedding per la ricerca semantica
+    EMBEDDING_PROVIDER: str = "local"  # local | hash
+    EMBEDDING_MODEL: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    EMBEDDING_CACHE_DIR: Path | None = None  # default: DATA_DIR/models
+
     # LLM
     LLM_PROVIDER: str = "auto"  # auto | anthropic | mock
     ANTHROPIC_API_KEY: str | None = None

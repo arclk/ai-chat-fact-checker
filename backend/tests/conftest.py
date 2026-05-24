@@ -4,16 +4,20 @@ from fastapi.testclient import TestClient
 from src import database
 from src.config import settings
 from src.main import app
+from src.services.embeddings import get_embedder
 from src.services.llm import get_llm
 
 
 @pytest.fixture(autouse=True)
 def mock_llm(monkeypatch):
-    # I test non devono mai chiamare API esterne
+    # I test non devono mai chiamare API esterne né scaricare modelli
     monkeypatch.setattr(settings, "LLM_PROVIDER", "mock")
+    monkeypatch.setattr(settings, "EMBEDDING_PROVIDER", "hash")
     get_llm.cache_clear()
+    get_embedder.cache_clear()
     yield
     get_llm.cache_clear()
+    get_embedder.cache_clear()
 
 
 @pytest.fixture(autouse=True)
