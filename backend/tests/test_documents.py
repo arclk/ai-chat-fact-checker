@@ -50,3 +50,37 @@ def test_delete_document(client, tmp_upload_dir):
     assert list(tmp_upload_dir.iterdir()) == []
     assert client.get(f"/api/documents/{doc['id']}").status_code == 404
     assert client.get("/api/documents").json() == []
+
+
+def test_uploaded_document_is_indexed(client):
+    import asyncio
+
+    import numpy as np
+    from sqlalchemy import select
+    from src import database
+    from src.models.db_models import DocumentChunk
+
+    doc = upload(client, "a.pdf", ["Prima pagina", "Seconda pagina"]).json()[0]
+    assert doc["indexed"] is True
+
+    async def load():
+        async with database.SessionLocal() as db:
+            rows = await db.execute(select(DocumentChunk).where(DocumentChunk.document_id == doc["id"]))
+            return rows.scalars().all()
+
+    chunks = asyncio.run(load())
+    vectors = [np.frombuffer(c.embedding, dtype=np.float32) for c in chunks]
+    assert len(vectors) == 2
+    assert all(np.isclose(np.linalg.norm(v), 1.0) for v in vectors)
+
+
+def test_embedding_failure_does_not_block_upload(client, monkeypatch):
+    from src.services import embeddings
+
+    async def broken(texts):
+        raise RuntimeError("modello non disponibile")
+
+    monkeypatch.setattr(embeddings, "embed_documents", broken)
+    response = upload(client, "a.pdf", ["Testo"])
+    assert response.status_code == 201
+    assert response.json()[0]["indexed"] is False

@@ -10,6 +10,7 @@ from src.dependencies import get_current_user
 from src.models.db_models import Document, DocumentChunk, User
 from src.models.models import DocumentOut
 from src.services import document_service
+from src.services.embeddings import get_embedder
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -21,6 +22,7 @@ def _to_out(document: Document, chunk_count: int) -> DocumentOut:
         size=document.size,
         page_count=document.page_count,
         chunk_count=chunk_count,
+        indexed=document.embedding_model == get_embedder().name,
         created_at=document.created_at,
     )
 

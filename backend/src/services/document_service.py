@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import settings
 from src.models.db_models import Document, DocumentChunk, User
 from src.services.chunking import chunk_pages
+from src.services import embeddings
 from src.services.pdf_service import PDFProcessingError, extract_pages
 from src.utils.helpers import sanitize_filename
 
@@ -52,9 +53,26 @@ async def ingest_upload(db: AsyncSession, file: UploadFile, user: User) -> Docum
             for c in chunks
         ],
     )
+    await index_document(document)
     db.add(document)
     await db.flush()
     return document
+
+
+async def index_document(document: Document) -> bool:
+    """Calcola gli embedding dei chunk. In caso di errore il documento resta
+    non indicizzato (usabile con la sola ricerca per parole chiave)."""
+    embedder = embeddings.get_embedder()
+    try:
+        vectors = await embeddings.embed_documents([c.text for c in document.chunks])
+    except Exception:
+        logger.exception("Indicizzazione di %s non riuscita", document.filename)
+        return False
+
+    for chunk, vector in zip(document.chunks, vectors):
+        chunk.embedding = vector.tobytes()
+    document.embedding_model = embedder.name
+    return True
 
 
 async def delete_document(db: AsyncSession, document: Document) -> None:

@@ -77,6 +77,8 @@ class DocumentOut(BaseModel):
     size: int
     page_count: int
     chunk_count: int = 0
+    # True se i chunk hanno gli embedding del modello in uso
+    indexed: bool = False
     created_at: datetime
 
 
