@@ -30,20 +30,21 @@ class ScoredChunk:
     score: float  # 0..1
 
 
-def keyword_search(query: str, chunks: list[dict], top_k: int = 3) -> list[ScoredChunk]:
-    """Ranking BM25 dei chunk rispetto alla query, con punteggio normalizzato 0..1"""
+def keyword_scores(query: str, texts: list[str]) -> list[float]:
+    """Punteggio BM25 di ogni testo rispetto alla query, normalizzato 0..1
+    (mix tra copertura dei termini della query e score relativo al migliore)"""
     q_terms = set(tokenize(query))
-    if not q_terms or not chunks:
-        return []
+    if not q_terms or not texts:
+        return [0.0] * len(texts)
 
-    docs = [tokenize(c["text"]) for c in chunks]
+    docs = [tokenize(t) for t in texts]
     n = len(docs)
     avgdl = sum(len(d) for d in docs) / n or 1
     df = Counter(t for d in docs for t in set(d))
     k1, b = 1.5, 0.75
 
-    scored = []
-    for chunk, tokens in zip(chunks, docs):
+    raw: list[tuple[float, float]] = []
+    for tokens in docs:
         tf = Counter(tokens)
         score = 0.0
         for term in q_terms:
@@ -52,18 +53,18 @@ def keyword_search(query: str, chunks: list[dict], top_k: int = 3) -> list[Score
             idf = math.log(1 + (n - df[term] + 0.5) / (df[term] + 0.5))
             freq = tf[term]
             score += idf * freq * (k1 + 1) / (freq + k1 * (1 - b + b * len(tokens) / avgdl))
-        if score > 0:
-            coverage = len(q_terms & set(tokens)) / len(q_terms)
-            scored.append((chunk, score, coverage))
+        coverage = len(q_terms & set(tokens)) / len(q_terms)
+        raw.append((score, coverage))
 
-    if not scored:
-        return []
+    best = max(score for score, _ in raw)
+    if best == 0:
+        return [0.0] * n
+    return [round(0.6 * cov + 0.4 * (score / best), 4) if score > 0 else 0.0 for score, cov in raw]
 
-    best = max(s for _, s, _ in scored)
-    # confidenza = mix tra copertura dei termini della query e score relativo
-    results = [
-        ScoredChunk(chunk=c, score=round(0.6 * cov + 0.4 * (s / best), 4))
-        for c, s, cov in scored
-    ]
+
+def keyword_search(query: str, chunks: list[dict], top_k: int = 3) -> list[ScoredChunk]:
+    """Ranking BM25 dei chunk rispetto alla query, con punteggio normalizzato 0..1"""
+    scores = keyword_scores(query, [c["text"] for c in chunks])
+    results = [ScoredChunk(chunk=c, score=s) for c, s in zip(chunks, scores) if s > 0]
     results.sort(key=lambda r: r.score, reverse=True)
     return results[:top_k]
