@@ -3,6 +3,7 @@ import uuid
 from pathlib import Path
 
 import aiofiles
+import numpy as np
 from fastapi import HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -93,11 +94,13 @@ async def all_document_ids(db: AsyncSession, user: User) -> list[str]:
 
 
 async def get_chunks(db: AsyncSession, user: User, document_ids: list[str]) -> list[dict]:
-    """Chunk dei documenti indicati (solo se dell'utente) nel formato usato dal retrieval"""
+    """Chunk dei documenti indicati (solo se dell'utente) nel formato usato dal retrieval.
+    L'embedding è incluso solo se calcolato con il modello attualmente in uso."""
     if not document_ids:
         return []
+    current_model = embeddings.get_embedder().name
     result = await db.execute(
-        select(DocumentChunk, Document.filename)
+        select(DocumentChunk, Document.filename, Document.embedding_model)
         .join(Document)
         .where(DocumentChunk.document_id.in_(document_ids), Document.user_id == user.id)
         .order_by(DocumentChunk.document_id, DocumentChunk.chunk_index)
@@ -109,6 +112,11 @@ async def get_chunks(db: AsyncSession, user: User, document_ids: list[str]) -> l
             "filename": filename,
             "page_number": chunk.page_number,
             "text": chunk.text,
+            "embedding": (
+                np.frombuffer(chunk.embedding, dtype=np.float32)
+                if chunk.embedding is not None and model == current_model
+                else None
+            ),
         }
-        for chunk, filename in result.all()
+        for chunk, filename, model in result.all()
     ]

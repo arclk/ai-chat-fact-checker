@@ -43,6 +43,13 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     EMBEDDING_CACHE_DIR: Path | None = None  # default: DATA_DIR/models
 
+    # Retrieval
+    RETRIEVAL_TOP_K: int = 5  # estratti massimi passati al modello
+    # Sotto questa soglia un estratto è scartato. Con il modello multilingue di default
+    # i passaggi pertinenti stanno sopra ~0.25 e quelli scollegati sotto ~0.1
+    RETRIEVAL_MIN_SCORE: float = 0.15
+    RETRIEVAL_SEMANTIC_WEIGHT: float = 0.75  # peso della similarità semantica vs BM25
+
     # LLM
     LLM_PROVIDER: str = "auto"  # auto | anthropic | mock
     ANTHROPIC_API_KEY: str | None = None

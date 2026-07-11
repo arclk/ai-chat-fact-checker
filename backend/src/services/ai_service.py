@@ -1,30 +1,42 @@
+import logging
 from typing import List, Tuple
 
+from src.config import settings
 from src.models.models import Source
+from src.services import embeddings
 from src.services.llm import ChatMessage, LLMProvider, get_llm
 from src.services.prompts import SYSTEM_PROMPT, build_user_prompt, extract_citations
-from src.services.retrieval import keyword_search
+from src.services.vector_search import hybrid_search, to_confidence
+
+logger = logging.getLogger(__name__)
 
 
 class AIService:
-    def __init__(self, llm: LLMProvider | None = None, top_k: int = 5):
+    def __init__(self, llm: LLMProvider | None = None):
         self._llm = llm
-        self.top_k = top_k
 
     @property
     def llm(self) -> LLMProvider:
         return self._llm or get_llm()
 
-    async def generate_response(
-        self,
-        query: str,
-        chunks: List[dict],
-        history: List[ChatMessage] | None = None,
-    ) -> Tuple[str, List[Source]]:
-        """chunks: [{"text", "page_number", "filename", ...}] dei documenti disponibili"""
-        # 1. Recupera gli estratti più rilevanti
-        results = keyword_search(query, chunks, self.top_k)
-        excerpts = [
+    async def retrieve(self, query: str, chunks: List[dict]) -> list[dict]:
+        """Estratti più pertinenti alla domanda, numerati da 1"""
+        query_vector = None
+        if any(c.get("embedding") is not None for c in chunks):
+            try:
+                query_vector = await embeddings.embed_query(query)
+            except Exception:
+                logger.exception("Embedding della query non riuscito, uso solo le parole chiave")
+
+        results = hybrid_search(
+            query,
+            query_vector,
+            chunks,
+            top_k=settings.RETRIEVAL_TOP_K,
+            semantic_weight=settings.RETRIEVAL_SEMANTIC_WEIGHT,
+            min_score=settings.RETRIEVAL_MIN_SCORE,
+        )
+        return [
             {
                 "id": i,
                 "filename": r.chunk["filename"],
@@ -36,6 +48,16 @@ class AIService:
             for i, r in enumerate(results, 1)
         ]
 
+    async def generate_response(
+        self,
+        query: str,
+        chunks: List[dict],
+        history: List[ChatMessage] | None = None,
+    ) -> Tuple[str, List[Source]]:
+        """chunks: [{"text", "page_number", "filename", "embedding", ...}] dei documenti disponibili"""
+        # 1. Recupera gli estratti più rilevanti (ricerca semantica + parole chiave)
+        excerpts = await self.retrieve(query, chunks)
+
         # 2. Chiedi al modello di rispondere citando gli estratti.
         #    La cronologia contiene solo domande e risposte, senza gli estratti precedenti.
         messages = list(history or []) + [
@@ -43,14 +65,15 @@ class AIService:
         ]
         answer = await self.llm.complete(SYSTEM_PROMPT, messages)
 
-        # 3. Restituisci come fonti solo gli estratti effettivamente citati
+        # 3. Restituisci come fonti solo gli estratti effettivamente citati.
+        #    La confidenza è il punteggio di pertinenza dell'estratto rispetto alla domanda.
         by_id = {e["id"]: e for e in excerpts}
         sources = [
             Source(
                 id=n,
                 name=by_id[n]["filename"],
                 page=by_id[n]["page_number"],
-                confidence=round(by_id[n]["score"] * 100, 1),
+                confidence=round(to_confidence(by_id[n]["score"]) * 100, 1),
                 content=by_id[n]["text"],
                 document_id=by_id[n]["document_id"],
             )

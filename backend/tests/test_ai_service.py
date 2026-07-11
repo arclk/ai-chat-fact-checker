@@ -48,3 +48,22 @@ async def test_history_is_sent_before_current_question():
     assert messages[:2] == history
     assert messages[2]["role"] == "user"
     assert messages[2]["content"].endswith("Domanda: E il Colosseo?")
+
+
+async def test_retrieve_uses_embeddings_when_available():
+    from src.services.embeddings import HashEmbeddings
+
+    embedder = HashEmbeddings()
+    vectors = embedder.embed_documents([c["text"] for c in FILES])
+    chunks = [{**c, "embedding": v} for c, v in zip(FILES, vectors)]
+
+    excerpts = await AIService(llm=RecordingLLM("")).retrieve("Torre Eiffel Parigi", chunks)
+    assert excerpts[0]["page_number"] == 2
+    assert [e["id"] for e in excerpts] == list(range(1, len(excerpts) + 1))
+
+
+async def test_unrelated_question_gets_no_excerpts():
+    llm = RecordingLLM("Non lo so.")
+    _, sources = await AIService(llm=llm).generate_response("ricetta della carbonara", FILES)
+    assert sources == []
+    assert "<estratti>" not in llm.calls[0][-1]["content"]

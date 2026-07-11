@@ -54,3 +54,12 @@ def test_top_k_and_empty_input():
     query = "Torre"
     assert len(hybrid_search(query, embedder.embed_query(query), make_chunks(), top_k=1, min_score=0)) == 1
     assert hybrid_search(query, None, []) == []
+
+
+def test_confidence_is_monotonic_and_bounded():
+    from src.services.vector_search import to_confidence
+
+    values = [to_confidence(s) for s in (0.0, 0.1, 0.2, 0.3, 0.5, 1.0)]
+    assert values == sorted(values)
+    assert all(0 < v < 1 for v in values)
+    assert abs(to_confidence(0.2) - 0.5) < 1e-9
