@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     EMBEDDING_PROVIDER: str = "local"  # local | hash
     EMBEDDING_MODEL: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     EMBEDDING_CACHE_DIR: Path | None = None  # default: DATA_DIR/models
+    # All'avvio indicizza i documenti senza embedding del modello configurato
+    REINDEX_ON_STARTUP: bool = True
 
     # Retrieval
     RETRIEVAL_TOP_K: int = 5  # estratti massimi passati al modello

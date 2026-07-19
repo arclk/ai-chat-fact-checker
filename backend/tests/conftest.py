@@ -13,6 +13,7 @@ def mock_llm(monkeypatch):
     # I test non devono mai chiamare API esterne né scaricare modelli
     monkeypatch.setattr(settings, "LLM_PROVIDER", "mock")
     monkeypatch.setattr(settings, "EMBEDDING_PROVIDER", "hash")
+    monkeypatch.setattr(settings, "REINDEX_ON_STARTUP", False)
     get_llm.cache_clear()
     get_embedder.cache_clear()
     yield

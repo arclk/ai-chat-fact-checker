@@ -114,6 +114,14 @@ function DocumentsPanel({ library, selectedIds, onSelectionChange, onClose }) {
                 {doc.page_count} {doc.page_count === 1 ? 'pagina' : 'pagine'} · {formatSize(doc.size)}
                 {doc.chunk_count === 0 && ' · nessun testo estratto'}
               </span>
+              {doc.chunk_count > 0 && !doc.indexed && (
+                <span
+                  className="document-warning"
+                  title="Il documento non ha ancora gli embedding: viene cercato solo per parole chiave"
+                >
+                  Indicizzazione in sospeso
+                </span>
+              )}
             </div>
             <button
               className="icon-btn"

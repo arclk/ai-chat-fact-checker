@@ -5,7 +5,8 @@ from pathlib import Path
 import aiofiles
 import numpy as np
 from fastapi import HTTPException, UploadFile
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import settings
@@ -120,3 +121,34 @@ async def get_chunks(db: AsyncSession, user: User, document_ids: list[str]) -> l
         }
         for chunk, filename, model in result.all()
     ]
+
+
+async def reindex_stale_documents(session_factory) -> int:
+    """Indicizza i documenti senza embedding o indicizzati con un altro modello
+    (es. dopo aver cambiato EMBEDDING_MODEL). Un documento per transazione."""
+    current_model = embeddings.get_embedder().name
+    async with session_factory() as db:
+        result = await db.execute(
+            select(Document.id).where(
+                or_(Document.embedding_model.is_(None), Document.embedding_model != current_model)
+            )
+        )
+        stale_ids = list(result.scalars().all())
+
+    if stale_ids:
+        logger.info("Indicizzazione di %d documenti con %s", len(stale_ids), current_model)
+
+    indexed = 0
+    for document_id in stale_ids:
+        async with session_factory() as db:
+            document = await db.scalar(
+                select(Document)
+                .where(Document.id == document_id)
+                .options(selectinload(Document.chunks))
+            )
+            if document is None:  # eliminato nel frattempo
+                continue
+            if await index_document(document):
+                await db.commit()
+                indexed += 1
+    return indexed

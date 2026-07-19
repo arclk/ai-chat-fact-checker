@@ -84,3 +84,26 @@ def test_embedding_failure_does_not_block_upload(client, monkeypatch):
     response = upload(client, "a.pdf", ["Testo"])
     assert response.status_code == 201
     assert response.json()[0]["indexed"] is False
+
+
+def test_reindex_stale_documents(client, monkeypatch):
+    import asyncio
+
+    from src import database
+    from src.services import document_service, embeddings
+
+    async def broken(texts):
+        raise RuntimeError("modello non disponibile")
+
+    # documento caricato mentre il modello non era disponibile
+    with monkeypatch.context() as m:
+        m.setattr(embeddings, "embed_documents", broken)
+        doc = upload(client, "a.pdf", ["Testo da indicizzare"]).json()[0]
+    assert doc["indexed"] is False
+
+    count = asyncio.run(document_service.reindex_stale_documents(database.SessionLocal))
+    assert count == 1
+    assert client.get(f"/api/documents/{doc['id']}").json()["indexed"] is True
+
+    # già aggiornato: niente da fare
+    assert asyncio.run(document_service.reindex_stale_documents(database.SessionLocal)) == 0
