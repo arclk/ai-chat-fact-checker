@@ -67,3 +67,18 @@ async def test_unrelated_question_gets_no_excerpts():
     _, sources = await AIService(llm=llm).generate_response("ricetta della carbonara", FILES)
     assert sources == []
     assert "<estratti>" not in llm.calls[0][-1]["content"]
+
+
+async def test_follow_up_question_uses_previous_question():
+    chunks = [
+        {"filename": "contratto.pdf", "page_number": 3, "text": "Il canone di locazione è di 12.000 euro annui."},
+        {"filename": "contratto.pdf", "page_number": 5, "text": "Il recesso richiede un preavviso di sei mesi."},
+    ]
+    service = AIService(llm=RecordingLLM(""))
+
+    assert await service.retrieve("E quanto costa?", chunks) == []
+
+    excerpts = await service.retrieve(
+        "E quanto costa?", chunks, previous_question="Parlami del canone di locazione"
+    )
+    assert excerpts[0]["page_number"] == 3

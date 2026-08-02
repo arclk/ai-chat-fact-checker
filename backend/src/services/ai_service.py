@@ -6,6 +6,7 @@ from src.models.models import Source
 from src.services import embeddings
 from src.services.llm import ChatMessage, LLMProvider, get_llm
 from src.services.prompts import SYSTEM_PROMPT, build_user_prompt, extract_citations
+from src.services.retrieval import ScoredChunk
 from src.services.vector_search import hybrid_search, to_confidence
 
 logger = logging.getLogger(__name__)
@@ -19,16 +20,14 @@ class AIService:
     def llm(self) -> LLMProvider:
         return self._llm or get_llm()
 
-    async def retrieve(self, query: str, chunks: List[dict]) -> list[dict]:
-        """Estratti più pertinenti alla domanda, numerati da 1"""
+    async def _search(self, query: str, chunks: List[dict], use_vectors: bool):
         query_vector = None
-        if any(c.get("embedding") is not None for c in chunks):
+        if use_vectors:
             try:
                 query_vector = await embeddings.embed_query(query)
             except Exception:
                 logger.exception("Embedding della query non riuscito, uso solo le parole chiave")
-
-        results = hybrid_search(
+        return hybrid_search(
             query,
             query_vector,
             chunks,
@@ -36,6 +35,28 @@ class AIService:
             semantic_weight=settings.RETRIEVAL_SEMANTIC_WEIGHT,
             min_score=settings.RETRIEVAL_MIN_SCORE,
         )
+
+    async def retrieve(
+        self, query: str, chunks: List[dict], previous_question: str | None = None
+    ) -> list[dict]:
+        """Estratti più pertinenti alla domanda, numerati da 1.
+
+        Le domande di follow-up ("e quanto costa?") da sole non bastano a trovare
+        i passaggi giusti: se c'è una domanda precedente cerchiamo anche con
+        domanda precedente + attuale e teniamo per ogni chunk il punteggio migliore."""
+        use_vectors = any(c.get("embedding") is not None for c in chunks)
+        queries = [query]
+        if previous_question:
+            queries.append(f"{previous_question}\n{query}")
+
+        best: dict[int, ScoredChunk] = {}
+        for q in queries:
+            for result in await self._search(q, chunks, use_vectors):
+                key = id(result.chunk)
+                if key not in best or result.score > best[key].score:
+                    best[key] = result
+        results = sorted(best.values(), key=lambda r: r.score, reverse=True)
+        results = results[: settings.RETRIEVAL_TOP_K]
         return [
             {
                 "id": i,
@@ -56,7 +77,10 @@ class AIService:
     ) -> Tuple[str, List[Source]]:
         """chunks: [{"text", "page_number", "filename", "embedding", ...}] dei documenti disponibili"""
         # 1. Recupera gli estratti più rilevanti (ricerca semantica + parole chiave)
-        excerpts = await self.retrieve(query, chunks)
+        previous_question = next(
+            (m["content"] for m in reversed(history or []) if m["role"] == "user"), None
+        )
+        excerpts = await self.retrieve(query, chunks, previous_question)
 
         # 2. Chiedi al modello di rispondere citando gli estratti.
         #    La cronologia contiene solo domande e risposte, senza gli estratti precedenti.
