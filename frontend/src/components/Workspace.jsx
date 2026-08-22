@@ -74,6 +74,9 @@ function Workspace() {
         onToggleSidebar={() => setShowSidebar((v) => !v)}
       />
       <div className="app-body">
+        {showSidebar && (
+          <div className="sidebar-backdrop" onClick={() => setShowSidebar(false)} aria-hidden="true" />
+        )}
         <Sidebar
           conversations={chats.conversations}
           activeId={chats.activeId}

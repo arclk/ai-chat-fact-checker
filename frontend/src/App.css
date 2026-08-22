@@ -202,6 +202,14 @@ body {
   border-right: 1px solid #334155;
 }
 
+.sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 550;
+  background: rgba(0, 0, 0, 0.5);
+}
+
 .sidebar-new {
   margin: 0.75rem;
   justify-content: center;
@@ -1410,6 +1418,10 @@ body {
 
   .sidebar.open {
     transform: translateX(0);
+  }
+
+  .sidebar-backdrop {
+    display: block;
   }
 
   .new-chat-btn {

@@ -80,7 +80,7 @@ function DocumentsPanel({ library, selectedIds, onSelectionChange, onClose }) {
           <span>
             {selectedIds.length === 0
               ? 'Nessuna selezione: si usa tutta la libreria'
-              : `${selectedIds.length} selezionati per la chat`}
+              : `${selectedIds.length} ${selectedIds.length === 1 ? 'selezionato' : 'selezionati'} per la chat`}
           </span>
           {selectedIds.length > 0 && (
             <button className="link-btn" onClick={() => onSelectionChange([])}>
