@@ -61,11 +61,22 @@ async def test_claude_provider_refusal():
 
 
 async def test_mock_provider_cites_excerpts():
-    prompt = build_user_prompt("Quanto è alta?", [
-        {"id": 1, "filename": "a.pdf", "page_number": 1, "text": "È alta 330 metri. Altro testo."},
+    prompt = build_user_prompt("Quanto è alta la torre?", [
+        {"id": 1, "filename": "a.pdf", "page_number": 1, "text": "Altro testo. La torre è alta 330 metri."},
     ])
     answer = await MockProvider().complete("system", [{"role": "user", "content": prompt}])
-    assert "È alta 330 metri. [1]" in answer
+    assert "- La torre è alta 330 metri. [1]" in answer
+
+
+def test_mock_sentence_split_keeps_abbreviations():
+    from src.services.llm.mock import _sentences
+
+    text = "Art. 2 - Il conduttore può recedere. Il preavviso è di sei mesi.\nNuova riga"
+    assert _sentences(text) == [
+        "Art. 2 - Il conduttore può recedere.",
+        "Il preavviso è di sei mesi.",
+        "Nuova riga",
+    ]
 
 
 class FailingMessages:
