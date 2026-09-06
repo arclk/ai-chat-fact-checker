@@ -5,7 +5,7 @@ Chat assistant con supporto PDF e fact-checking delle risposte tramite documenti
 ## 🚀 Quick Start
 
 ### Prerequisiti
-- Node.js 18+
+- Node.js 20+
 - Python 3.12+ con package manager uv (installa con ```curl -LsSf https://astral.sh/uv/install.sh | sh```)
 
 ### Startup
