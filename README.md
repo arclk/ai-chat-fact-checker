@@ -1,6 +1,43 @@
 # AI Chat with Fact-Checking
 
-Chat assistant con supporto PDF e fact-checking delle risposte tramite documenti di riferimento.
+Chat assistant che risponde alle domande e permette di verificare ogni affermazione sui propri documenti PDF: le risposte di Claude citano gli estratti da cui provengono con marcatori `[n]` cliccabili, che aprono il passaggio originale con pagina e punteggio di pertinenza.
+
+## ✨ Funzionalità
+
+- **Risposte generate da Claude** (Anthropic) con citazioni `[n]` cliccabili verso gli estratti dei documenti
+- **Fact-checking**: come fonti vengono mostrati solo gli estratti effettivamente citati, con documento, pagina e pertinenza
+- **RAG con ricerca ibrida**: embedding semantici (modello multilingue locale) combinati con BM25 sulle parole chiave
+- **Domande di follow-up**: il retrieval usa anche la domanda precedente come contesto
+- **Estrazione testo dai PDF** con suddivisione in chunk sovrapposti e numero di pagina per ogni estratto
+- **Libreria documenti**: i PDF si caricano una volta sola e si sceglie su quali verificare ogni conversazione (nessuna selezione = tutta la libreria)
+- **Chat multiple** con titolo automatico, rinomina ed eliminazione; ogni conversazione ricorda i propri documenti
+- **Autenticazione** con account, password bcrypt e token JWT; ogni utente vede solo i propri dati
+- **Database** SQLite (SQLAlchemy async) per utenti, conversazioni, messaggi, documenti ed embedding
+- **Cache** delle risposte: la stessa domanda sugli stessi documenti nella stessa conversazione non viene rigenerata
+- **Rate limiting** per utente sulle domande e per IP su login/registrazione
+- **Modalità demo** senza API key: le risposte vengono costruite dagli estratti, così l'app è provabile subito
+
+## 🧱 Architettura
+
+```
+frontend/  React 18 + Vite
+  components/   AuthPage, Workspace, Sidebar, Chat, Message, MarkdownAnswer,
+                SourceModal, DocumentsPanel
+  hooks/        useConversations, useDocuments
+  context/      AuthContext (token + utente corrente)
+
+backend/   FastAPI + SQLAlchemy async
+  api/          auth, chat (/query), conversations, documents, health
+  services/
+    pdf_service       estrazione testo per pagina (pypdf)
+    chunking          chunk sovrapposti che mantengono il numero di pagina
+    embeddings        fastembed (locale) o feature hashing (test/offline)
+    vector_search     ricerca ibrida coseno + BM25
+    ai_service        retrieval -> prompt con estratti numerati -> LLM -> fonti citate
+    llm/              provider Claude (Anthropic SDK) e provider demo
+```
+
+Flusso di una domanda: si recuperano i chunk dei documenti selezionati, si calcola l'embedding della domanda e si scelgono gli estratti più pertinenti; il modello riceve gli estratti numerati e risponde citandoli; il backend restituisce come fonti solo gli estratti citati.
 
 ## 🚀 Quick Start
 
@@ -8,15 +45,23 @@ Chat assistant con supporto PDF e fact-checking delle risposte tramite documenti
 - Node.js 20+
 - Python 3.12+ con package manager uv (installa con ```curl -LsSf https://astral.sh/uv/install.sh | sh```)
 
-### Startup
-
-#### 1. Clone del repository
+### 1. Clone del repository
 ```bash
 git clone https://github.com/arclk/ai-chat-fact-checker.git
 cd ai-chat-fact-checker
 ```
 
-#### 2a. Installazione e Avvio in locale
+### 2. Configurazione
+
+```bash
+cp backend/.env.example backend/.env
+```
+
+Per usare Claude imposta `ANTHROPIC_API_KEY` in `backend/.env`. Senza chiave il backend parte comunque in modalità demo.
+
+Al primo avvio viene scaricato il modello di embedding (~220 MB) in `backend/data/models`.
+
+### 3a. Avvio in locale
 ```bash
 # Backend
 cd backend
@@ -32,39 +77,62 @@ npm install
 npm run dev
 ```
 
-#### Configurazione
-
-Copia `backend/.env.example` in `backend/.env`. Per usare Claude imposta `ANTHROPIC_API_KEY`: senza chiave il backend parte comunque con un provider demo offline che costruisce le risposte a partire dagli estratti dei documenti.
-
-#### 2b. Avvio con Docker
+### 3b. Avvio con Docker
 ```bash
-docker-compose up --build
+docker compose up --build
 ```
 
-Apri http://localhost:3000 nel browser.
+Apri http://localhost:3000 nel browser, crea un account e carica un PDF dalla graffetta o dal pannello **Documenti**.
 
-Apri http://localhost:8000/docs per documentazione API (Swagger).
+Apri http://localhost:8000/docs per la documentazione API (Swagger): il pulsante *Authorize* accetta email e password.
 
-## ✨ Funzionalità Sviluppate
+## ⚙️ Configurazione
 
-- **Chat** con risposte contestualizzate
-- **Fact-checking** con indicazione delle fonti e confidence score
-- **Cache** per risposte istantanee: gli stessi messaggi comprensivi di file inviati nella stessa sessione non vengono rigenerati ma presi dalla cache
-- **Gestione sessioni** per conversazioni separate
-- **Rate Limiting** per controllo su richieste utenti
-- **Risposte generate da Claude** con citazioni [n] cliccabili verso gli estratti dei documenti
-- **Estrazione testo dai PDF** con suddivisione in chunk e numero di pagina per ogni fonte
-- **Libreria documenti** per caricare i PDF una volta e scegliere su quali verificare le risposte
-- **Database** SQLite (SQLAlchemy async) per conversazioni, messaggi e documenti
+Tutte le opzioni sono in [`backend/.env.example`](backend/.env.example). Le principali:
 
+| Variabile | Default | Descrizione |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | – | Chiave API di Anthropic. Senza chiave si usa il provider demo |
+| `LLM_PROVIDER` | `auto` | `auto`, `anthropic` oppure `mock` |
+| `LLM_MODEL` | `claude-opus-5-5` | Modello Claude usato per le risposte |
+| `LLM_EFFORT` | `medium` | Profondità di ragionamento: `low`, `medium`, `high`, `xhigh`, `max` |
+| `LLM_REFUSAL_FALLBACK` | `true` | Se il modello declina una richiesta, l'API riprova su un modello di fallback |
+| `EMBEDDING_PROVIDER` | `local` | `local` (fastembed) oppure `hash` (senza download, per test) |
+| `EMBEDDING_MODEL` | `paraphrase-multilingual-MiniLM-L12-v2` | Modello di embedding; cambiandolo i documenti vengono re-indicizzati all'avvio |
+| `RETRIEVAL_TOP_K` | `5` | Estratti massimi passati al modello |
+| `RETRIEVAL_MIN_SCORE` | `0.15` | Soglia sotto cui un estratto viene scartato |
+| `DATABASE_URL` | `sqlite+aiosqlite:///./data/app.db` | Database SQLAlchemy async |
+| `JWT_SECRET` | generato | Se vuoto viene generato e salvato in `data/.jwt_secret` |
+| `RATE_LIMIT` | `60` | Domande al minuto per utente |
 
-## 🚀 Sviluppi Futuri
+Lo schema del database viene creato all'avvio. Non ci sono migrazioni: dopo un aggiornamento che modifica le tabelle, in sviluppo basta eliminare `backend/data/app.db`.
+
+## 🔌 API
+
+| Metodo | Endpoint | Descrizione |
+| --- | --- | --- |
+| `POST` | `/api/auth/register` | Crea un account e restituisce il token |
+| `POST` | `/api/auth/login` | Login con email e password |
+| `GET` | `/api/auth/me` | Utente corrente |
+| `POST` | `/api/query` | Domanda: `{query, conversation_id?, document_ids?}` |
+| `GET` / `POST` | `/api/conversations` | Elenco / creazione conversazioni |
+| `GET` / `PATCH` / `DELETE` | `/api/conversations/{id}` | Dettaglio con messaggi, rinomina e selezione documenti, eliminazione |
+| `GET` / `POST` | `/api/documents` | Libreria documenti / caricamento PDF |
+| `GET` / `DELETE` | `/api/documents/{id}` | Dettaglio / eliminazione |
+| `GET` | `/api/documents/{id}/file` | PDF originale |
+| `GET` | `/api/health` | Stato del servizio |
+
+Tutti gli endpoint tranne auth e health richiedono `Authorization: Bearer <token>`.
+
+## ✅ Roadmap
 
 - [x] Integrazione LLM reale (Anthropic Claude)
 - [x] Processing PDF con estrazione testo
 - [x] Sezione dedicata per il caricamento documenti in modo da non doverli caricare per ogni messaggio
-- [ ] Chat multiple
+- [x] Chat multiple
 - [x] Database
-- [ ] Autenticazione
-- [ ] Vector search per RAG
-
+- [x] Autenticazione
+- [x] Vector search per RAG
+- [ ] Risposte in streaming
+- [ ] OCR per PDF scansionati
+- [ ] Migrazioni del database (Alembic)
