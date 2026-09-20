@@ -25,8 +25,12 @@ async def get_owned(db: AsyncSession, user: User, conversation_id: str) -> Conve
     return conversation
 
 
-async def create(db: AsyncSession, user: User, title: str | None = None) -> Conversation:
+async def create(
+    db: AsyncSession, user: User, title: str | None = None, conversation_id: str | None = None
+) -> Conversation:
     conversation = Conversation(user_id=user.id, title=title)
+    if conversation_id:
+        conversation.id = conversation_id
     db.add(conversation)
     await db.flush()
     return conversation
@@ -98,20 +102,21 @@ async def get_document_ids(db: AsyncSession, conversation_id: str) -> list[str]:
     return list(result.scalars().all())
 
 
+async def owned_document_ids(db: AsyncSession, user_id: str, document_ids: list[str]) -> list[str]:
+    """Gli id dati che corrispondono a documenti esistenti dell'utente, senza duplicati"""
+    if not document_ids:
+        return []
+    result = await db.execute(
+        select(Document.id).where(Document.id.in_(document_ids), Document.user_id == user_id)
+    )
+    existing = set(result.scalars().all())
+    return [d for d in dict.fromkeys(document_ids) if d in existing]
+
+
 async def set_document_ids(db: AsyncSession, conversation: Conversation, document_ids: list[str]) -> list[str]:
     """Salva la selezione di documenti della conversazione, ignorando id
     inesistenti o di documenti che non appartengono al proprietario"""
-    valid = []
-    if document_ids:
-        result = await db.execute(
-            select(Document.id).where(
-                Document.id.in_(document_ids),
-                Document.user_id == conversation.user_id,
-            )
-        )
-        existing = set(result.scalars().all())
-        valid = [d for d in dict.fromkeys(document_ids) if d in existing]
-
+    valid = await owned_document_ids(db, conversation.user_id, document_ids)
     await db.execute(
         delete(conversation_documents).where(conversation_documents.c.conversation_id == conversation.id)
     )

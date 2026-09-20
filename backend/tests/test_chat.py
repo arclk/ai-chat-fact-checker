@@ -108,3 +108,36 @@ def test_query_requires_authentication(anon_client):
 def test_unknown_conversation_id_is_rejected(client):
     response = client.post("/api/query", json={"query": "Ciao", "conversation_id": "inesistente"})
     assert response.status_code == 404
+
+
+def test_failed_answer_leaves_no_empty_conversation(client, monkeypatch):
+    from src.api import chat
+    from src.services.llm import LLMError
+
+    async def boom(*args, **kwargs):
+        raise LLMError("Servizio non disponibile", 503)
+
+    monkeypatch.setattr(chat.ai_service, "generate_response", boom)
+    assert client.post("/api/query", json={"query": "x", "document_ids": []}).status_code == 503
+    assert client.get("/api/conversations").json() == []
+
+
+def test_database_is_not_locked_while_the_answer_is_generated(client, monkeypatch):
+    """Con un modello reale la generazione dura decine di secondi: nel frattempo
+    gli altri utenti devono poter scrivere nel database"""
+    from src import database
+    from src.api import chat
+    from src.models.db_models import User
+
+    async def answer_while_someone_writes(query, chunks, history=None):
+        async with database.SessionLocal() as other:
+            other.add(User(email="altro@example.com", password_hash="x"))
+            await other.commit()
+        return "Risposta", []
+
+    monkeypatch.setattr(chat.ai_service, "generate_response", answer_while_someone_writes)
+    response = client.post("/api/query", json={"query": "Domanda", "document_ids": []})
+    assert response.status_code == 200
+    detail = client.get(f"/api/conversations/{response.json()['conversation_id']}").json()
+    assert [m["content"] for m in detail["messages"]] == ["Domanda", "Risposta"]
+
