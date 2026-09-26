@@ -1,10 +1,13 @@
+import json
 import logging
 import uuid
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src import database
 from src.config import settings
 from src.database import get_db
 from src.dependencies import verify_rate_limit
@@ -142,3 +145,79 @@ async def process_query(
         cached=cached,
     )
 
+
+def sse(event: str, data: dict) -> str:
+    """Evento Server-Sent Events; il JSON sta su una riga sola"""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+STREAM_DESCRIPTION = """Come `/query`, ma la risposta arriva come Server-Sent Events mentre viene generata:
+
+- `delta` `{"text": "..."}` per ogni pezzo di testo
+- `done` con gli stessi campi della risposta di `/query`: la risposta completa, le fonti citate e gli id
+- `error` `{"detail": "...", "status_code": 503}` se la generazione non va a buon fine
+
+Domanda e risposta vengono salvate solo con `done`."""
+
+
+@router.post(
+    "/query/stream",
+    description=STREAM_DESCRIPTION,
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+async def stream_query(
+    request: QueryRequest,
+    user: User = Depends(verify_rate_limit),
+    db: AsyncSession = Depends(get_db),
+):
+    # Gli errori di validazione (conversazione inesistente, ...) arrivano
+    # come normali risposte HTTP, prima che lo stream cominci
+    turn = await prepare_turn(db, user, request)
+    cached_response = await cache_manager.get(turn.cache_key)
+    history, chunks = [], []
+    if not cached_response:
+        history, chunks = await load_context(db, user, turn)
+
+    async def events():
+        try:
+            if cached_response:
+                answer, sources, cached = cached_response["answer"], cached_response["sources"], True
+            else:
+                stream = await ai_service.stream_response(turn.query, chunks, history=history)
+                async for delta in stream:
+                    yield sse("delta", {"text": delta})
+                answer = stream.text
+                sources = [s.model_dump() for s in stream.sources()]
+                cached = False
+                await cache_manager.set(
+                    turn.cache_key, {"answer": answer, "sources": sources}, ttl=settings.CACHE_TTL
+                )
+
+            # Sessione propria: quella della richiesta non va usata dopo l'inizio della risposta
+            async with database.SessionLocal() as session:
+                message_id = await save_turn(session, user, turn, answer, sources, cached)
+
+            done = QueryResponse(
+                answer=answer,
+                sources=sources,
+                conversation_id=turn.conversation_id,
+                message_id=message_id,
+                cached=cached,
+            )
+            yield sse("done", done.model_dump(mode="json"))
+
+        except LLMError as e:
+            yield sse("error", {"detail": str(e), "status_code": e.status_code})
+        except HTTPException as e:
+            yield sse("error", {"detail": e.detail, "status_code": e.status_code})
+        except Exception:
+            logger.exception("Errore durante lo streaming della risposta")
+            yield sse("error", {"detail": "Errore interno del server", "status_code": 500})
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        # niente cache né buffering da parte di eventuali proxy
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
