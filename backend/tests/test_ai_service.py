@@ -8,9 +8,10 @@ class RecordingLLM:
         self.answer = answer
         self.calls = []
 
-    async def complete(self, system, messages):
+    async def stream(self, system, messages):
         self.calls.append(messages)
-        return self.answer
+        for word in self.answer.split(" "):
+            yield word + " "
 
 
 FILES = [
@@ -28,6 +29,16 @@ async def test_only_cited_excerpts_become_sources():
     assert sources[0].id == 1
     assert sources[0].page == 2
     assert sources[0].name == "storia.pdf"
+
+
+async def test_stream_response_yields_text_then_sources():
+    llm = RecordingLLM("Fu completata nel 1889 [1].")
+    answer = await AIService(llm=llm).stream_response("Quando fu completata la Torre Eiffel?", FILES)
+
+    deltas = [delta async for delta in answer]
+    assert len(deltas) > 1
+    assert answer.text == "Fu completata nel 1889 [1]."
+    assert [s.page for s in answer.sources()] == [2]
 
 
 async def test_unknown_citations_are_ignored():

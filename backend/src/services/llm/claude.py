@@ -1,4 +1,5 @@
 import logging
+from collections.abc import AsyncIterator
 
 import anthropic
 from anthropic import AsyncAnthropic
@@ -6,6 +7,24 @@ from anthropic import AsyncAnthropic
 from src.services.llm.base import ChatMessage, LLMError
 
 logger = logging.getLogger(__name__)
+
+TRUNCATED_NOTE = "\n\n_[Risposta troncata]_"
+
+
+def _to_llm_error(e: anthropic.AnthropicError) -> LLMError:
+    if isinstance(e, anthropic.AuthenticationError):
+        logger.error("Autenticazione Anthropic fallita: %s", e)
+        return LLMError("Servizio AI non configurato correttamente (API key non valida).", 503)
+    if isinstance(e, anthropic.RateLimitError):
+        return LLMError("Troppe richieste al servizio AI, riprova tra poco.", 429)
+    if isinstance(e, anthropic.BadRequestError):
+        logger.error("Richiesta rifiutata dall'API: %s", e.message)
+        return LLMError("Richiesta non valida per il servizio AI.", 502)
+    if isinstance(e, anthropic.APIStatusError):
+        logger.error("Errore API Anthropic %s: %s", e.status_code, e.message)
+        return LLMError("Il servizio AI non è al momento disponibile.", 503)
+    logger.error("Connessione ad Anthropic fallita: %s", e)
+    return LLMError("Impossibile contattare il servizio AI.", 503)
 
 
 class ClaudeProvider:
@@ -28,15 +47,16 @@ class ClaudeProvider:
         self.effort = effort
         self.refusal_fallback = refusal_fallback
 
-    async def complete(self, system: str, messages: list[ChatMessage]) -> str:
+    async def stream(self, system: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
         kwargs = {}
         if self.refusal_fallback:
-            # Se il modello declina per policy, l'API riprova su un modello di fallback
+            # Se il modello declina per policy, l'API riprova su un modello di fallback,
+            # che continua la risposta nello stesso stream
             kwargs["betas"] = ["server-side-fallback-2026-07-01"]
             kwargs["fallbacks"] = "default"
 
         try:
-            response = await self.client.beta.messages.create(
+            async with self.client.beta.messages.stream(
                 model=self.model,
                 max_tokens=self.max_tokens,
                 # Il system prompt è stabile: lo mettiamo in cache tra le richieste
@@ -44,27 +64,15 @@ class ClaudeProvider:
                 messages=messages,
                 output_config={"effort": self.effort},
                 **kwargs,
-            )
-        except anthropic.AuthenticationError as e:
-            logger.error("Autenticazione Anthropic fallita: %s", e)
-            raise LLMError("Servizio AI non configurato correttamente (API key non valida).", 503) from e
-        except anthropic.RateLimitError as e:
-            raise LLMError("Troppe richieste al servizio AI, riprova tra poco.", 429) from e
-        except anthropic.BadRequestError as e:
-            logger.error("Richiesta rifiutata dall'API: %s", e.message)
-            raise LLMError("Richiesta non valida per il servizio AI.", 502) from e
-        except anthropic.APIStatusError as e:
-            logger.error("Errore API Anthropic %s: %s", e.status_code, e.message)
-            raise LLMError("Il servizio AI non è al momento disponibile.", 503) from e
-        except anthropic.APIConnectionError as e:
-            logger.error("Connessione ad Anthropic fallita: %s", e)
-            raise LLMError("Impossibile contattare il servizio AI.", 503) from e
+            ) as stream:
+                async for text in stream.text_stream:
+                    yield text
+                message = await stream.get_final_message()
+        except (anthropic.APIStatusError, anthropic.APIConnectionError) as e:
+            raise _to_llm_error(e) from e
 
-        if response.stop_reason == "refusal":
+        if message.stop_reason == "refusal":
             raise LLMError("Il modello ha rifiutato di rispondere a questa richiesta.", 422)
-
-        text = "".join(block.text for block in response.content if block.type == "text").strip()
-        if response.stop_reason == "max_tokens":
+        if message.stop_reason == "max_tokens":
             logger.warning("Risposta troncata (max_tokens=%s)", self.max_tokens)
-            text += "\n\n_[Risposta troncata]_"
-        return text
+            yield TRUNCATED_NOTE

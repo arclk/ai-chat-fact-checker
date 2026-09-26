@@ -1,4 +1,5 @@
 import logging
+from collections.abc import AsyncIterator
 from typing import List, Tuple
 
 from src.config import settings
@@ -10,6 +11,44 @@ from src.services.retrieval import ScoredChunk
 from src.services.vector_search import hybrid_search, to_confidence
 
 logger = logging.getLogger(__name__)
+
+
+class AnswerStream:
+    """Risposta del modello mentre viene generata.
+
+    Iterando si ricevono i pezzi di testo; a stream concluso `text` contiene la
+    risposta completa e `sources()` gli estratti effettivamente citati."""
+
+    def __init__(self, deltas: AsyncIterator[str], excerpts: list[dict]):
+        self._deltas = deltas
+        self._parts: list[str] = []
+        self.excerpts = excerpts
+
+    async def __aiter__(self) -> AsyncIterator[str]:
+        async for delta in self._deltas:
+            self._parts.append(delta)
+            yield delta
+
+    @property
+    def text(self) -> str:
+        return "".join(self._parts).strip()
+
+    def sources(self) -> List[Source]:
+        """Solo gli estratti citati nella risposta. La confidenza è il punteggio
+        di pertinenza dell'estratto rispetto alla domanda."""
+        by_id = {e["id"]: e for e in self.excerpts}
+        return [
+            Source(
+                id=n,
+                name=by_id[n]["filename"],
+                page=by_id[n]["page_number"],
+                confidence=round(to_confidence(by_id[n]["score"]) * 100, 1),
+                content=by_id[n]["text"],
+                document_id=by_id[n]["document_id"],
+            )
+            for n in extract_citations(self.text)
+            if n in by_id
+        ]
 
 
 class AIService:
@@ -69,12 +108,12 @@ class AIService:
             for i, r in enumerate(results, 1)
         ]
 
-    async def generate_response(
+    async def stream_response(
         self,
         query: str,
         chunks: List[dict],
         history: List[ChatMessage] | None = None,
-    ) -> Tuple[str, List[Source]]:
+    ) -> AnswerStream:
         """chunks: [{"text", "page_number", "filename", "embedding", ...}] dei documenti disponibili"""
         # 1. Recupera gli estratti più rilevanti (ricerca semantica + parole chiave)
         previous_question = next(
@@ -87,21 +126,16 @@ class AIService:
         messages = list(history or []) + [
             {"role": "user", "content": build_user_prompt(query, excerpts)}
         ]
-        answer = await self.llm.complete(SYSTEM_PROMPT, messages)
+        return AnswerStream(self.llm.stream(SYSTEM_PROMPT, messages), excerpts)
 
-        # 3. Restituisci come fonti solo gli estratti effettivamente citati.
-        #    La confidenza è il punteggio di pertinenza dell'estratto rispetto alla domanda.
-        by_id = {e["id"]: e for e in excerpts}
-        sources = [
-            Source(
-                id=n,
-                name=by_id[n]["filename"],
-                page=by_id[n]["page_number"],
-                confidence=round(to_confidence(by_id[n]["score"]) * 100, 1),
-                content=by_id[n]["text"],
-                document_id=by_id[n]["document_id"],
-            )
-            for n in extract_citations(answer)
-            if n in by_id
-        ]
-        return answer, sources
+    async def generate_response(
+        self,
+        query: str,
+        chunks: List[dict],
+        history: List[ChatMessage] | None = None,
+    ) -> Tuple[str, List[Source]]:
+        """Come stream_response, ma attende la risposta completa"""
+        answer = await self.stream_response(query, chunks, history)
+        async for _ in answer:
+            pass
+        return answer.text, answer.sources()

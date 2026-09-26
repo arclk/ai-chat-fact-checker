@@ -1,4 +1,6 @@
+import asyncio
 import re
+from collections.abc import AsyncIterator
 
 from src.services.llm.base import ChatMessage
 from src.services.retrieval import tokenize
@@ -6,6 +8,9 @@ from src.services.retrieval import tokenize
 _EXCERPT_RE = re.compile(r"^\[(\d+)\] \((.+?)\)\n(.+?)(?=\n\n\[\d+\] \(|\n</estratti>)", re.S | re.M)
 # Fine frase: punteggiatura seguita da maiuscola, senza tagliare abbreviazioni come "Art."
 _SENTENCE_END_RE = re.compile(r"(?<!\bArt)(?<!\bart)(?<!\bpag)(?<!\bn)(?<=[.!?])\s+(?=[A-ZÀ-Ý])")
+
+# Parola con gli spazi che la seguono: unendo i pezzi si riottiene il testo
+_WORD_RE = re.compile(r"\s*\S+\s*")
 
 DEMO_NOTE = "_(Modalità demo: configura ANTHROPIC_API_KEY per usare Claude.)_"
 
@@ -29,8 +34,16 @@ class MockProvider:
     Usato quando non è configurata una API key e nei test."""
 
     name = "mock"
+    # Pausa tra una parola e l'altra, per vedere lo streaming anche in modalità demo
+    delay = 0.02
 
-    async def complete(self, system: str, messages: list[ChatMessage]) -> str:
+    async def stream(self, system: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
+        for piece in _WORD_RE.findall(self.answer(messages)):
+            if self.delay:
+                await asyncio.sleep(self.delay)
+            yield piece
+
+    def answer(self, messages: list[ChatMessage]) -> str:
         prompt = messages[-1]["content"]
         excerpts = _EXCERPT_RE.findall(prompt)
         question = prompt.rsplit("Domanda:", 1)[-1].strip()

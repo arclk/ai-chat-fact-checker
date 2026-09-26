@@ -3,41 +3,66 @@ from types import SimpleNamespace
 import pytest
 
 from src.services.llm.base import LLMError
-from src.services.llm.claude import ClaudeProvider
+from src.services.llm.claude import TRUNCATED_NOTE, ClaudeProvider
 from src.services.llm.mock import MockProvider
 from src.services.prompts import build_user_prompt
 
 
+class FakeStream:
+    """Imita il context manager restituito da client.beta.messages.stream()"""
+
+    def __init__(self, texts, stop_reason, error):
+        self.texts = texts
+        self.stop_reason = stop_reason
+        self.error = error
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return False
+
+    @property
+    def text_stream(self):
+        return self._texts()
+
+    async def _texts(self):
+        for text in self.texts:
+            yield text
+        if self.error:
+            raise self.error
+
+    async def get_final_message(self):
+        return SimpleNamespace(stop_reason=self.stop_reason)
+
+
 class FakeMessages:
-    def __init__(self, response):
-        self.response = response
+    def __init__(self, texts, stop_reason, error):
+        self.texts = texts
+        self.stop_reason = stop_reason
+        self.error = error
         self.calls = []
 
-    async def create(self, **kwargs):
+    def stream(self, **kwargs):
         self.calls.append(kwargs)
-        return self.response
+        return FakeStream(self.texts, self.stop_reason, self.error)
 
 
-def make_provider(response, **kwargs):
+def make_provider(texts=(), stop_reason="end_turn", error=None, **kwargs):
     provider = ClaudeProvider(model="claude-opus-5-5", api_key="test-key", **kwargs)
-    fake = FakeMessages(response)
+    fake = FakeMessages(texts, stop_reason, error)
     provider.client = SimpleNamespace(beta=SimpleNamespace(messages=fake))
     return provider, fake
 
 
-async def test_claude_provider_joins_text_blocks():
-    response = SimpleNamespace(
-        stop_reason="end_turn",
-        content=[
-            SimpleNamespace(type="thinking", thinking=""),
-            SimpleNamespace(type="text", text="Parigi "),
-            SimpleNamespace(type="text", text="[1]"),
-        ],
-    )
-    provider, fake = make_provider(response)
-    text = await provider.complete("system", [{"role": "user", "content": "Dove?"}])
+async def collect(provider, content="x"):
+    return [text async for text in provider.stream("system", [{"role": "user", "content": content}])]
 
-    assert text == "Parigi [1]"
+
+async def test_claude_provider_streams_text():
+    provider, fake = make_provider(["Parigi ", "[1]"])
+    assert await collect(provider, "Dove?") == ["Parigi ", "[1]"]
+
     call = fake.calls[0]
     assert call["model"] == "claude-opus-5-5"
     assert call["fallbacks"] == "default"
@@ -46,26 +71,42 @@ async def test_claude_provider_joins_text_blocks():
 
 
 async def test_claude_provider_without_fallback():
-    response = SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="ok")])
-    provider, fake = make_provider(response, refusal_fallback=False)
-    await provider.complete("system", [{"role": "user", "content": "x"}])
+    provider, fake = make_provider(["ok"], refusal_fallback=False)
+    await collect(provider)
     assert "fallbacks" not in fake.calls[0]
+    assert "betas" not in fake.calls[0]
 
 
 async def test_claude_provider_refusal():
-    response = SimpleNamespace(stop_reason="refusal", content=[])
-    provider, _ = make_provider(response)
+    provider, _ = make_provider(["Non "], stop_reason="refusal")
     with pytest.raises(LLMError) as exc:
-        await provider.complete("system", [{"role": "user", "content": "x"}])
+        await collect(provider)
     assert exc.value.status_code == 422
+
+
+async def test_claude_provider_marks_truncated_answers():
+    provider, _ = make_provider(["Inizio della risposta"], stop_reason="max_tokens")
+    assert await collect(provider) == ["Inizio della risposta", TRUNCATED_NOTE]
+
+
+async def test_claude_provider_maps_errors_during_the_stream():
+    import anthropic
+    import httpx2
+
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    provider, _ = make_provider(["Inizio"], error=anthropic.APIConnectionError(request=request))
+    with pytest.raises(LLMError) as exc:
+        await collect(provider)
+    assert exc.value.status_code == 503
 
 
 async def test_mock_provider_cites_excerpts():
     prompt = build_user_prompt("Quanto è alta la torre?", [
         {"id": 1, "filename": "a.pdf", "page_number": 1, "text": "Altro testo. La torre è alta 330 metri."},
     ])
-    answer = await MockProvider().complete("system", [{"role": "user", "content": prompt}])
-    assert "- La torre è alta 330 metri. [1]" in answer
+    pieces = [p async for p in MockProvider().stream("system", [{"role": "user", "content": prompt}])]
+    assert len(pieces) > 1
+    assert "- La torre è alta 330 metri. [1]" in "".join(pieces)
 
 
 def test_mock_sentence_split_keeps_abbreviations():
@@ -77,25 +118,3 @@ def test_mock_sentence_split_keeps_abbreviations():
         "Il preavviso è di sei mesi.",
         "Nuova riga",
     ]
-
-
-class FailingMessages:
-    def __init__(self, exc):
-        self.exc = exc
-
-    async def create(self, **kwargs):
-        raise self.exc
-
-
-async def test_claude_provider_maps_connection_errors():
-    import anthropic
-    import httpx2
-
-    provider = ClaudeProvider(model="claude-opus-5-5", api_key="test-key")
-    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
-    provider.client = SimpleNamespace(
-        beta=SimpleNamespace(messages=FailingMessages(anthropic.APIConnectionError(request=request)))
-    )
-    with pytest.raises(LLMError) as exc:
-        await provider.complete("system", [{"role": "user", "content": "x"}])
-    assert exc.value.status_code == 503

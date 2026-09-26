@@ -6,6 +6,7 @@ from src.config import settings
 from src.main import app
 from src.services.embeddings import get_embedder
 from src.services.llm import get_llm
+from src.services.llm.mock import MockProvider
 
 
 @pytest.fixture(autouse=True)
@@ -14,6 +15,7 @@ def mock_llm(monkeypatch):
     monkeypatch.setattr(settings, "LLM_PROVIDER", "mock")
     monkeypatch.setattr(settings, "EMBEDDING_PROVIDER", "hash")
     monkeypatch.setattr(settings, "REINDEX_ON_STARTUP", False)
+    monkeypatch.setattr(MockProvider, "delay", 0)
     get_llm.cache_clear()
     get_embedder.cache_clear()
     yield

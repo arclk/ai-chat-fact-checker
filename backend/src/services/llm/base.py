@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from typing import Literal, Protocol, TypedDict
 
 
@@ -17,6 +18,6 @@ class LLMError(Exception):
 class LLMProvider(Protocol):
     name: str
 
-    async def complete(self, system: str, messages: list[ChatMessage]) -> str:
-        """Restituisce il testo della risposta del modello"""
+    def stream(self, system: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
+        """Testo della risposta del modello, un pezzo alla volta man mano che viene generato"""
         ...
