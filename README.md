@@ -5,6 +5,7 @@ Chat assistant che risponde alle domande e permette di verificare ogni affermazi
 ## ✨ Funzionalità
 
 - **Risposte generate da Claude** (Anthropic) con citazioni `[n]` cliccabili verso gli estratti dei documenti
+- **Streaming**: la risposta compare man mano che viene scritta (Server-Sent Events)
 - **Fact-checking**: come fonti vengono mostrati solo gli estratti effettivamente citati, con documento, pagina e pertinenza
 - **RAG con ricerca ibrida**: embedding semantici (modello multilingue locale) combinati con BM25 sulle parole chiave
 - **Domande di follow-up**: il retrieval usa anche la domanda precedente come contesto
@@ -33,11 +34,11 @@ backend/   FastAPI + SQLAlchemy async
     chunking          chunk sovrapposti che mantengono il numero di pagina
     embeddings        fastembed (locale) o feature hashing (test/offline)
     vector_search     ricerca ibrida coseno + BM25
-    ai_service        retrieval -> prompt con estratti numerati -> LLM -> fonti citate
+    ai_service        retrieval -> prompt con estratti numerati -> LLM (in streaming) -> fonti citate
     llm/              provider Claude (Anthropic SDK) e provider demo
 ```
 
-Flusso di una domanda: si recuperano i chunk dei documenti selezionati, si calcola l'embedding della domanda e si scelgono gli estratti più pertinenti; il modello riceve gli estratti numerati e risponde citandoli; il backend restituisce come fonti solo gli estratti citati.
+Flusso di una domanda: si recuperano i chunk dei documenti selezionati, si calcola l'embedding della domanda e si scelgono gli estratti più pertinenti; il modello riceve gli estratti numerati e risponde citandoli, e il testo viene inoltrato al browser man mano che arriva; a risposta completa il backend salva domanda e risposta e restituisce come fonti solo gli estratti citati.
 
 ## 🚀 Quick Start
 
@@ -115,6 +116,7 @@ Lo schema del database viene creato all'avvio. Non ci sono migrazioni: dopo un a
 | `POST` | `/api/auth/login` | Login con email e password |
 | `GET` | `/api/auth/me` | Utente corrente |
 | `POST` | `/api/query` | Domanda: `{query, conversation_id?, document_ids?}` |
+| `POST` | `/api/query/stream` | Come `/api/query`, con la risposta in streaming: eventi SSE `delta`, poi `done` (o `error`) |
 | `GET` / `POST` | `/api/conversations` | Elenco / creazione conversazioni |
 | `GET` / `PATCH` / `DELETE` | `/api/conversations/{id}` | Dettaglio con messaggi, rinomina e selezione documenti, eliminazione |
 | `GET` / `POST` | `/api/documents` | Libreria documenti / caricamento PDF |
@@ -133,6 +135,6 @@ Tutti gli endpoint tranne auth e health richiedono `Authorization: Bearer <token
 - [x] Database
 - [x] Autenticazione
 - [x] Vector search per RAG
-- [ ] Risposte in streaming
+- [x] Risposte in streaming
 - [ ] OCR per PDF scansionati
 - [ ] Migrazioni del database (Alembic)
