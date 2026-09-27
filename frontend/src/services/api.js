@@ -96,13 +96,47 @@ export function getMe() {
 
 // ============= Chat =============
 
-// Senza conversationId il backend crea una nuova conversazione
-export function sendQuery(query, { conversationId = null, documentIds = [] } = {}) {
-  return request('/query', jsonBody('POST', {
+// Evento Server-Sent Events: righe "event: nome" e "data: json"
+function parseEvent(block) {
+  let event = 'message';
+  const data = [];
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event:')) event = line.slice(6).trim();
+    else if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
+  }
+  return { event, data: data.length ? JSON.parse(data.join('\n')) : null };
+}
+
+// Domanda con risposta in streaming. onDelta riceve il testo man mano che
+// viene generato; la promise si risolve con la risposta completa (answer,
+// sources, conversation_id, message_id, cached).
+// Senza conversationId il backend crea una nuova conversazione.
+// EventSource non permette POST né header, quindi leggiamo lo stream con fetch.
+export async function streamQuery(query, { conversationId = null, documentIds = [], onDelta } = {}) {
+  const response = await rawRequest('/query/stream', jsonBody('POST', {
     query,
     conversation_id: conversationId,
     document_ids: documentIds,
   }));
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value.replace(/\r\n/g, '\n');
+
+    let end;
+    while ((end = buffer.indexOf('\n\n')) !== -1) {
+      const { event, data } = parseEvent(buffer.slice(0, end));
+      buffer = buffer.slice(end + 2);
+
+      if (event === 'delta') onDelta?.(data.text);
+      else if (event === 'done') return data;
+      else if (event === 'error') throw new ApiError(data.detail, data.status_code);
+    }
+  }
+  throw new ApiError('La risposta si è interrotta prima di essere completata.', 502);
 }
 
 // ============= Conversazioni =============

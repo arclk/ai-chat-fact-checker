@@ -5,21 +5,28 @@ import MarkdownAnswer from './MarkdownAnswer';
 function Message({ message, onSourceClick }) {
   const [showSources, setShowSources] = useState(false);
   const isUser = message.sender === 'user';
+  const classes = ['message', isUser ? 'user' : 'assistant'];
+  if (message.error) classes.push('error');
+  if (message.streaming) classes.push('streaming');
 
   return (
-    <div className={`message ${isUser ? 'user' : 'assistant'}${message.error ? ' error' : ''}`}>
-      {/* Contenuto testuale del messaggio */}
-      <div className="message-content">
-        {isUser || message.error ? (
-          message.text
-        ) : (
-          <MarkdownAnswer
-            text={message.text}
-            sources={message.sources}
-            onSourceClick={onSourceClick}
-          />
-        )}
-      </div>
+    <div className={classes.join(' ')}>
+      {/* Contenuto testuale del messaggio; in attesa del primo pezzo di risposta un indicatore */}
+      {message.streaming && !message.text ? (
+        <div className="loading">Sto pensando...</div>
+      ) : (
+        <div className="message-content">
+          {isUser || message.error ? (
+            message.text
+          ) : (
+            <MarkdownAnswer
+              text={message.text}
+              sources={message.sources}
+              onSourceClick={onSourceClick}
+            />
+          )}
+        </div>
+      )}
 
       {/* File allegati - FUORI dal bubble del messaggio */}
       {message.files && message.files.length > 0 && (

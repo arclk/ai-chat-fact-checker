@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import Message from './Message';
 import SourceModal from './SourceModal';
-import { sendQuery, getConversation } from '../services/api';
+import { streamQuery, getConversation, ApiError } from '../services/api';
 import { Send, Paperclip, X, Loader2, ShieldCheck } from 'lucide-react';
 
 // Messaggio salvato sul server -> formato usato dai componenti
@@ -37,7 +37,11 @@ function Chat({
   // Refs
   const fileInputRef = useRef();
   const textInputRef = useRef();
-  const messagesEndRef = useRef();
+  const messagesRef = useRef();
+  // Altezza dei messaggi all'ultimo aggiornamento, per sapere se l'utente era in fondo
+  const lastHeightRef = useRef(0);
+  // Porta in fondo al prossimo aggiornamento (messaggio inviato, chat cambiata)
+  const forceScrollRef = useRef(true);
   // Conversazione appena creata dal primo messaggio: non serve ricaricarla
   const justCreatedRef = useRef(null);
   // Conversazione visualizzata, per ignorare risposte arrivate dopo un cambio chat
@@ -46,6 +50,7 @@ function Chat({
   // Carica i messaggi quando cambia la conversazione
   useEffect(() => {
     activeRef.current = conversationId;
+    forceScrollRef.current = true;
     setSelectedSource(null);
 
     if (!conversationId) {
@@ -89,22 +94,36 @@ function Chat({
     }
   }, [loading, selectedSource]);
 
-  // Auto-scroll ai nuovi messaggi
+  // Auto-scroll mentre arrivano messaggi e testo, a meno che l'utente non sia
+  // risalito a leggere: conta dov'era rispetto al contenuto prima dell'aggiornamento
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = messagesRef.current;
+    if (!el) return;
+    const wasAtBottom = el.scrollTop + el.clientHeight >= lastHeightRef.current - 80;
+    if (forceScrollRef.current || wasAtBottom) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
+      forceScrollRef.current = false;
+    }
+    lastHeightRef.current = el.scrollHeight;
   }, [messages]);
 
   const handleSend = async () => {
     if (!input.trim() || loading || uploading) return;
 
-    // Aggiungi messaggio utente
+    // Messaggio utente + risposta vuota che si riempie man mano che arriva
+    const replyId = `reply-${Date.now()}`;
     const userMessage = {
       id: Date.now(),
       text: input,
       sender: 'user',
       files: selectedDocs,
     };
-    setMessages(prev => [...prev, userMessage]);
+    setMessages(prev => [
+      ...prev,
+      userMessage,
+      { id: replyId, text: '', sender: 'assistant', streaming: true },
+    ]);
+    forceScrollRef.current = true;
 
     // Reset input
     const query = input;
@@ -112,36 +131,42 @@ function Chat({
     setInput('');
     setLoading(true);
 
+    // Se l'utente cambia chat nel frattempo la risposta viene comunque salvata,
+    // ma non va mostrata nella chat aperta
     const sentFrom = conversationId;
+    const updateReply = (update) => {
+      if (activeRef.current !== sentFrom) return;
+      setMessages(prev => prev.map(m => (m.id === replyId ? { ...m, ...update(m) } : m)));
+    };
+
     try {
-      const response = await sendQuery(query, { conversationId, documentIds });
+      const response = await streamQuery(query, {
+        conversationId,
+        documentIds,
+        onDelta: (text) => updateReply(m => ({ text: m.text + text })),
+      });
       onActivity();
 
-      // L'utente ha cambiato chat nel frattempo: la risposta è comunque salvata
-      if (activeRef.current !== sentFrom) return;
+      // Testo definitivo e fonti citate, che rendono cliccabili i marcatori [n].
+      // L'id resta quello provvisorio: cambiare la key rimonterebbe il messaggio.
+      updateReply(() => ({
+        text: response.answer,
+        sources: response.sources,
+        cached: response.cached,
+        streaming: false,
+      }));
 
-      if (!sentFrom) {
+      if (!sentFrom && activeRef.current === sentFrom) {
         justCreatedRef.current = response.conversation_id;
         onConversationCreated(response.conversation_id);
       }
-
-      // Aggiungi risposta AI
-      setMessages(prev => [...prev, {
-        id: response.message_id,
-        text: response.answer,
-        sender: 'assistant',
-        sources: response.sources,
-        cached: response.cached
-      }]);
     } catch (error) {
       console.error('Error:', error);
-      if (activeRef.current !== sentFrom) return;
-      setMessages(prev => [...prev, {
-        id: Date.now() + 1,
-        text: error.status ? error.message : 'Errore nella comunicazione con il server.',
-        sender: 'assistant',
-        error: true
-      }]);
+      updateReply(() => ({
+        text: error instanceof ApiError ? error.message : 'Errore nella comunicazione con il server.',
+        error: true,
+        streaming: false,
+      }));
     } finally {
       setLoading(false);
     }
@@ -197,7 +222,7 @@ function Chat({
       </div>
 
       {/* Messages */}
-      <div className="messages">
+      <div className="messages" ref={messagesRef}>
         {loadingHistory && <div className="loading">Caricamento conversazione...</div>}
         {!loadingHistory && messages.length === 0 && !loading && (
           <div className="empty-chat">
@@ -216,13 +241,6 @@ function Chat({
             onSourceClick={setSelectedSource}
           />
         ))}
-        {loading && (
-          <div className="message assistant">
-            <div className="loading">Sto pensando...</div>
-          </div>
-        )}
-        {/* Elemento invisibile per auto-scroll */}
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Documenti usati per la verifica */}
