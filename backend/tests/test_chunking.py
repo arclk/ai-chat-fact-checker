@@ -40,3 +40,16 @@ def test_chunks_keep_page_numbers_and_indexes():
 def test_invalid_overlap():
     with pytest.raises(ValueError):
         chunk_pages([PageText(1, "x")], size=100, overlap=100)
+
+
+def test_image_markers_are_never_split():
+    from src.services.image_markers import MARKER_RE, make_marker
+
+    marker = make_marker("6f1c2b0e-3d4a-4f5b-8c9d-0e1f2a3b4c5d", "Schermata del menu principale. " * 8)
+    text = "Frase introduttiva del capitolo. " * 7 + marker + " Frase conclusiva del capitolo." * 8
+    chunks = chunk_pages([PageText(1, text)], size=300, overlap=60)
+
+    assert len(chunks) > 2
+    for chunk in chunks:
+        assert chunk.text.count("[[img:") == len(MARKER_RE.findall(chunk.text))
+    assert any(marker in chunk.text for chunk in chunks)

@@ -13,6 +13,7 @@ from src.config import settings
 from src.models.db_models import Document, DocumentChunk, User
 from src.services.chunking import chunk_pages
 from src.services import embeddings
+from src.services.image_markers import page_text
 from src.services.pdf_service import PDFProcessingError, extract_pages
 from src.utils.helpers import sanitize_filename
 
@@ -30,7 +31,7 @@ async def ingest_upload(db: AsyncSession, file: UploadFile, user: User) -> Docum
         raise HTTPException(400, f"{file.filename}: file troppo grande")
 
     try:
-        pages = extract_pages(content)
+        pages = [page_text(page, {}) for page in extract_pages(content, with_images=False)]
     except PDFProcessingError as e:
         raise HTTPException(400, f"{file.filename}: {e}")
 

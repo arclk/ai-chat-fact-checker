@@ -41,3 +41,31 @@ def make_pdf(pages: list[str]) -> bytes:
         len(objects) + 1, catalog_id, xref
     )
     return bytes(out)
+
+
+def make_png(width: int = 160, height: int = 100, gray: int = 180) -> bytes:
+    """Immagine PNG in tinta unita: tonalità diverse danno immagini diverse"""
+    import pymupdf
+
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, width, height), False)
+    pix.clear_with(gray)
+    return pix.tobytes("png")
+
+
+def make_pdf_with_images(pages: list[list[str | bytes]]) -> bytes:
+    """PDF con testo e immagini: per ogni pagina righe di testo (str) e immagini
+    PNG (bytes), disposte dall'alto verso il basso nell'ordine dato"""
+    import pymupdf
+
+    doc = pymupdf.open()
+    for items in pages:
+        page = doc.new_page()
+        y = 72
+        for item in items:
+            if isinstance(item, str):
+                page.insert_text((50, y), item, fontsize=11)
+                y += 24
+            else:
+                page.insert_image(pymupdf.Rect(50, y, 290, y + 120), stream=item)
+                y += 140
+    return doc.tobytes()

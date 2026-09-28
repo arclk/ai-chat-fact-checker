@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 
+from src.services.image_markers import MARKER_RE
 from src.services.pdf_service import PageText
 
 # Confini preferiti per il taglio, dal più forte al più debole
@@ -16,10 +17,16 @@ class Chunk:
 
 def _split_text(text: str, size: int, overlap: int) -> list[str]:
     """Divide il testo in pezzi di circa `size` caratteri con `overlap` caratteri
-    di sovrapposizione, tagliando preferibilmente su confini di frase/paragrafo."""
+    di sovrapposizione, tagliando preferibilmente su confini di frase/paragrafo.
+    I segnaposto delle immagini non vengono mai tagliati a metà."""
     text = text.strip()
     if len(text) <= size:
         return [text] if text else []
+
+    markers = [(m.start(), m.end()) for m in MARKER_RE.finditer(text)]
+
+    def marker_at(pos: int) -> tuple[int, int] | None:
+        return next(((s, e) for s, e in markers if s < pos < e), None)
 
     pieces: list[str] = []
     start = 0
@@ -33,6 +40,10 @@ def _split_text(text: str, size: int, overlap: int) -> list[str]:
                 if pos != -1:
                     end = start + pos + len(sep)
                     break
+        # taglio dentro un segnaposto: chiudi prima dell'immagine o, se il pezzo
+        # comincia con l'immagine, subito dopo
+        if marker := marker_at(end):
+            end = marker[0] if marker[0] > start else marker[1]
         piece = text[start:end].strip()
         if piece:
             pieces.append(piece)
@@ -43,6 +54,9 @@ def _split_text(text: str, size: int, overlap: int) -> list[str]:
         space = text.find(" ", next_start)
         if space != -1 and space < end:
             next_start = space + 1
+        # la sovrapposizione include l'immagine intera o non la include
+        if marker := marker_at(next_start):
+            next_start = marker[0] if marker[0] > start else marker[1]
         start = next_start
     return pieces
 
