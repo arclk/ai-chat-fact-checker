@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import List
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -7,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database import get_db
 from src.dependencies import get_current_user
-from src.models.db_models import Document, DocumentChunk, User
+from src.models.db_models import Document, DocumentChunk, DocumentImage, User
 from src.models.models import DocumentOut
 from src.services import document_service
 from src.services.embeddings import get_embedder
@@ -15,16 +16,21 @@ from src.services.embeddings import get_embedder
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 
-def _to_out(document: Document, chunk_count: int) -> DocumentOut:
+def _to_out(document: Document, chunk_count: int, image_count: int) -> DocumentOut:
     return DocumentOut(
         id=document.id,
         filename=document.filename,
         size=document.size,
         page_count=document.page_count,
         chunk_count=chunk_count,
+        image_count=image_count,
         indexed=document.embedding_model == get_embedder().name,
         created_at=document.created_at,
     )
+
+
+def _count(model, document_id):
+    return select(func.count(model.id)).where(model.document_id == document_id)
 
 
 @router.get("", response_model=List[DocumentOut])
@@ -32,17 +38,16 @@ async def list_documents(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    chunk_count = (
-        select(func.count(DocumentChunk.id))
-        .where(DocumentChunk.document_id == Document.id)
-        .scalar_subquery()
-    )
     result = await db.execute(
-        select(Document, chunk_count)
+        select(
+            Document,
+            _count(DocumentChunk, Document.id).scalar_subquery(),
+            _count(DocumentImage, Document.id).scalar_subquery(),
+        )
         .where(Document.user_id == user.id)
         .order_by(Document.created_at.desc())
     )
-    return [_to_out(doc, count) for doc, count in result.all()]
+    return [_to_out(doc, chunks, images) for doc, chunks, images in result.all()]
 
 
 @router.post("", response_model=List[DocumentOut], status_code=201)
@@ -56,7 +61,7 @@ async def upload_documents(
 
     documents = [await document_service.ingest_upload(db, file, user) for file in files]
     await db.commit()
-    return [_to_out(d, len(d.chunks)) for d in documents]
+    return [_to_out(d, len(d.chunks), len(d.images)) for d in documents]
 
 
 @router.get("/{document_id}", response_model=DocumentOut)
@@ -66,10 +71,9 @@ async def get_document(
     db: AsyncSession = Depends(get_db),
 ):
     document = await document_service.get_owned(db, user, document_id)
-    count = await db.scalar(
-        select(func.count(DocumentChunk.id)).where(DocumentChunk.document_id == document_id)
-    )
-    return _to_out(document, count)
+    chunk_count = await db.scalar(_count(DocumentChunk, document_id))
+    image_count = await db.scalar(_count(DocumentImage, document_id))
+    return _to_out(document, chunk_count, image_count)
 
 
 @router.get("/{document_id}/file")
@@ -84,6 +88,26 @@ async def download_document(
         media_type="application/pdf",
         filename=document.filename,
         content_disposition_type="inline",
+    )
+
+
+@router.get("/{document_id}/images/{image_id}")
+async def get_document_image(
+    document_id: str,
+    image_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Immagine estratta dal documento"""
+    await document_service.get_owned(db, user, document_id)
+    image = await db.get(DocumentImage, image_id)
+    if image is None or image.document_id != document_id or not Path(image.stored_path).exists():
+        raise HTTPException(404, "Immagine non trovata")
+    return FileResponse(
+        image.stored_path,
+        media_type=image.media_type,
+        # le immagini non cambiano mai: il browser può tenerle
+        headers={"Cache-Control": "private, max-age=86400"},
     )
 
 

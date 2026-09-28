@@ -8,6 +8,27 @@ Ogni domanda può essere accompagnata da estratti numerati dei documenti, nel fo
 - Se non ci sono estratti, rispondi normalmente senza citazioni.
 - Rispondi nella lingua dell'utente, in modo chiaro e conciso. Puoi usare Markdown."""
 
+DECORATIVE = "DECORATIVA"
+
+IMAGE_DESCRIPTION_PROMPT = """Questa immagine è stata estratta da un documento PDF. Descrivila per un sistema di ricerca che dovrà ritrovarla e mostrarla all'utente quando gli è utile, per esempio accanto al passaggio di una procedura.
+
+- Di' che cos'è (screenshot di un programma, schema, foto, grafico, tabella, ...) e che cosa mostra.
+- Riporta gli elementi chiave visibili: pulsanti, menu, campi, etichette, componenti, valori e il testo leggibile più importante.
+- Se il testo della pagina aiuta a capire a che cosa serve l'immagine, indicalo.
+- Scrivi 2-4 frasi nella lingua del documento, senza preamboli.
+- Se l'immagine è solo decorativa (logo, icona, sfondo, elemento grafico senza informazioni) rispondi soltanto: DECORATIVA"""
+
+
+def build_image_prompt(page_text: str, max_context: int = 1500) -> str:
+    """Istruzioni per descrivere un'immagine, con il testo della pagina come contesto"""
+    context = page_text.strip()
+    if len(context) > max_context:
+        context = context[:max_context].rsplit(" ", 1)[0] + " …"
+    if not context:
+        return IMAGE_DESCRIPTION_PROMPT
+    return f"{IMAGE_DESCRIPTION_PROMPT}\n\n<testo_pagina>\n{context}\n</testo_pagina>"
+
+
 _CITATION_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
 

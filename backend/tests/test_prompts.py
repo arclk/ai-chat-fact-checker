@@ -21,3 +21,12 @@ def test_extract_citations_order_and_dedup():
 
 def test_extract_citations_none():
     assert extract_citations("Nessuna fonte.") == []
+
+
+def test_image_prompt_includes_page_text():
+    from src.services.prompts import IMAGE_DESCRIPTION_PROMPT, build_image_prompt
+
+    assert build_image_prompt("") == IMAGE_DESCRIPTION_PROMPT
+    prompt = build_image_prompt("Passo 3: premi Conferma")
+    assert prompt.endswith("<testo_pagina>\nPasso 3: premi Conferma\n</testo_pagina>")
+    assert len(build_image_prompt("parola " * 1000)) < len(IMAGE_DESCRIPTION_PROMPT) + 1600

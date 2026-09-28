@@ -43,6 +43,10 @@ class MockProvider:
                 await asyncio.sleep(self.delay)
             yield piece
 
+    async def describe_image(self, image: bytes, media_type: str, prompt: str) -> str:
+        # Senza modello non sappiamo cosa mostra: l'immagine avrà una descrizione generica
+        return ""
+
     def answer(self, messages: list[ChatMessage]) -> str:
         prompt = messages[-1]["content"]
         excerpts = _EXCERPT_RE.findall(prompt)

@@ -96,6 +96,11 @@ class Document(Base):
         cascade="all, delete-orphan",
         order_by="DocumentChunk.chunk_index",
     )
+    images: Mapped[list["DocumentImage"]] = relationship(
+        back_populates="document",
+        cascade="all, delete-orphan",
+        order_by="DocumentImage.position",
+    )
 
 
 class DocumentChunk(Base):
@@ -112,3 +117,24 @@ class DocumentChunk(Base):
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary)
 
     document: Mapped[Document] = relationship(back_populates="chunks")
+
+
+class DocumentImage(Base):
+    """Immagine estratta da un documento, con la descrizione generata dal modello"""
+
+    __tablename__ = "document_images"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    page_number: Mapped[int] = mapped_column(Integer)
+    position: Mapped[int] = mapped_column(Integer)  # ordine nel documento
+    media_type: Mapped[str] = mapped_column(String(32))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    stored_path: Mapped[str] = mapped_column(String(500))
+    description: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+
+    document: Mapped[Document] = relationship(back_populates="images")

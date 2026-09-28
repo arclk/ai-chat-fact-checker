@@ -24,6 +24,8 @@ def get_llm() -> LLMProvider:
             effort=settings.LLM_EFFORT,
             refusal_fallback=settings.LLM_REFUSAL_FALLBACK,
             api_key=settings.ANTHROPIC_API_KEY,
+            image_model=settings.IMAGE_DESCRIPTION_MODEL,
+            image_effort=settings.IMAGE_DESCRIPTION_EFFORT,
         )
 
     from src.services.llm.mock import MockProvider

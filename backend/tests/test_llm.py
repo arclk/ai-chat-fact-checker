@@ -47,11 +47,20 @@ class FakeMessages:
         self.calls.append(kwargs)
         return FakeStream(self.texts, self.stop_reason, self.error)
 
+    async def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error:
+            raise self.error
+        return SimpleNamespace(
+            stop_reason=self.stop_reason,
+            content=[SimpleNamespace(type="text", text=t) for t in self.texts],
+        )
+
 
 def make_provider(texts=(), stop_reason="end_turn", error=None, **kwargs):
     provider = ClaudeProvider(model="claude-opus-5-5", api_key="test-key", **kwargs)
     fake = FakeMessages(texts, stop_reason, error)
-    provider.client = SimpleNamespace(beta=SimpleNamespace(messages=fake))
+    provider.client = SimpleNamespace(messages=fake, beta=SimpleNamespace(messages=fake))
     return provider, fake
 
 
@@ -98,6 +107,32 @@ async def test_claude_provider_maps_errors_during_the_stream():
     with pytest.raises(LLMError) as exc:
         await collect(provider)
     assert exc.value.status_code == 503
+
+
+async def test_claude_provider_describes_images():
+    import base64
+
+    provider, fake = make_provider(["Schermata del menu ", "principale."], image_model="claude-haiku-5-5")
+    text = await provider.describe_image(b"\x89PNG...", "image/png", "Descrivi l'immagine")
+    assert text == "Schermata del menu principale."
+
+    call = fake.calls[0]
+    assert call["model"] == "claude-haiku-5-5"
+    assert call["output_config"] == {"effort": "low"}
+    image, prompt = call["messages"][0]["content"]
+    assert image["source"] == {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": base64.standard_b64encode(b"\x89PNG...").decode(),
+    }
+    assert prompt == {"type": "text", "text": "Descrivi l'immagine"}
+
+
+async def test_claude_image_description_defaults_and_refusal():
+    provider, fake = make_provider(["Non posso"], stop_reason="refusal", image_effort=None)
+    assert await provider.describe_image(b"x", "image/jpeg", "Descrivi") == ""
+    assert fake.calls[0]["model"] == "claude-opus-5-5"
+    assert "output_config" not in fake.calls[0]
 
 
 async def test_mock_provider_cites_excerpts():

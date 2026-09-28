@@ -1,3 +1,4 @@
+import base64
 import logging
 from collections.abc import AsyncIterator
 
@@ -39,6 +40,8 @@ class ClaudeProvider:
         effort: str = "medium",
         refusal_fallback: bool = True,
         api_key: str | None = None,
+        image_model: str | None = None,
+        image_effort: str | None = "low",
     ):
         # Senza api_key esplicita l'SDK risolve le credenziali dall'ambiente
         self.client = AsyncAnthropic(api_key=api_key) if api_key else AsyncAnthropic()
@@ -46,6 +49,8 @@ class ClaudeProvider:
         self.max_tokens = max_tokens
         self.effort = effort
         self.refusal_fallback = refusal_fallback
+        self.image_model = image_model or model
+        self.image_effort = image_effort
 
     async def stream(self, system: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
         kwargs = {}
@@ -76,3 +81,34 @@ class ClaudeProvider:
         if message.stop_reason == "max_tokens":
             logger.warning("Risposta troncata (max_tokens=%s)", self.max_tokens)
             yield TRUNCATED_NOTE
+
+    async def describe_image(self, image: bytes, media_type: str, prompt: str) -> str:
+        kwargs = {}
+        if self.image_effort:
+            kwargs["output_config"] = {"effort": self.image_effort}
+        try:
+            response = await self.client.messages.create(
+                model=self.image_model,
+                max_tokens=1024,
+                messages=[{
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": media_type,
+                                "data": base64.standard_b64encode(image).decode("ascii"),
+                            },
+                        },
+                        {"type": "text", "text": prompt},
+                    ],
+                }],
+                **kwargs,
+            )
+        except (anthropic.APIStatusError, anthropic.APIConnectionError) as e:
+            raise _to_llm_error(e) from e
+
+        if response.stop_reason == "refusal":
+            return ""
+        return "".join(block.text for block in response.content if block.type == "text").strip()

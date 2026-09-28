@@ -38,6 +38,16 @@ class Settings(BaseSettings):
     CHUNK_SIZE: int = 1000  # caratteri
     CHUNK_OVERLAP: int = 200
 
+    # Immagini dei PDF: estratte al caricamento, descritte dal modello e
+    # mostrate nelle risposte accanto ai passaggi a cui si riferiscono
+    IMAGE_EXTRACTION: bool = True
+    IMAGE_MIN_SIZE: int = 64  # pixel: sotto questa misura sono icone o fregi
+    MAX_IMAGES_PER_DOCUMENT: int = 40
+    # Modello per le descrizioni (default: LLM_MODEL); ne basta uno veloce
+    IMAGE_DESCRIPTION_MODEL: str | None = None
+    IMAGE_DESCRIPTION_EFFORT: str | None = "low"  # None per non inviare il parametro
+    IMAGE_DESCRIPTION_CONCURRENCY: int = 4  # descrizioni in parallelo
+
     # Embedding per la ricerca semantica
     EMBEDDING_PROVIDER: str = "local"  # local | hash
     EMBEDDING_MODEL: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"

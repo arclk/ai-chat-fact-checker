@@ -21,3 +21,7 @@ class LLMProvider(Protocol):
     def stream(self, system: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
         """Testo della risposta del modello, un pezzo alla volta man mano che viene generato"""
         ...
+
+    async def describe_image(self, image: bytes, media_type: str, prompt: str) -> str:
+        """Testo generato guardando un'immagine; stringa vuota se non disponibile"""
+        ...
