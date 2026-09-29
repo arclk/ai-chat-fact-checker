@@ -22,6 +22,7 @@ function Message({ message, onSourceClick }) {
             <MarkdownAnswer
               text={message.text}
               sources={message.sources}
+              images={message.images}
               onSourceClick={onSourceClick}
             />
           )}

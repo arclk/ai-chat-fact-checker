@@ -11,6 +11,7 @@ function fromServer(message) {
     text: message.content,
     sender: message.role,
     sources: message.sources,
+    images: message.images,
     cached: message.role === 'assistant' ? message.cached : undefined,
   };
 }
@@ -143,6 +144,7 @@ function Chat({
       const response = await streamQuery(query, {
         conversationId,
         documentIds,
+        onImages: (images) => updateReply(() => ({ images })),
         onDelta: (text) => updateReply(m => ({ text: m.text + text })),
       });
       onActivity();
@@ -152,6 +154,7 @@ function Chat({
       updateReply(() => ({
         text: response.answer,
         sources: response.sources,
+        images: response.images,
         cached: response.cached,
         streaming: false,
       }));

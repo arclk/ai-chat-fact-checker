@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import DocumentImage, { splitImageMarkers } from './DocumentImage';
 
 function SourceModal({ source, onClose }) {
   if (!source) return null;
@@ -26,7 +27,11 @@ function SourceModal({ source, onClose }) {
             </span>
           </div>
           <div className="source-content">
-            {source.content}
+            {splitImageMarkers(source.content, source).map((part, index) => (
+              typeof part === 'string'
+                ? <span key={index}>{part}</span>
+                : <DocumentImage key={index} image={part} />
+            ))}
           </div>
         </div>
       </div>

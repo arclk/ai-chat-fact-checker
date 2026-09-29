@@ -112,6 +112,7 @@ function DocumentsPanel({ library, selectedIds, onSelectionChange, onClose }) {
               <span className="document-name" title={doc.filename}>{doc.filename}</span>
               <span className="document-meta">
                 {doc.page_count} {doc.page_count === 1 ? 'pagina' : 'pagine'} · {formatSize(doc.size)}
+                {doc.image_count > 0 && ` · ${doc.image_count} ${doc.image_count === 1 ? 'immagine' : 'immagini'}`}
                 {doc.chunk_count === 0 && ' · nessun testo estratto'}
               </span>
               {doc.chunk_count > 0 && !doc.indexed && (

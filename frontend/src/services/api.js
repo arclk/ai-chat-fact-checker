@@ -19,6 +19,7 @@ export function getToken() {
 }
 
 export function setToken(token) {
+  if (token !== authToken) clearImageUrls();
   authToken = token;
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);
@@ -107,12 +108,16 @@ function parseEvent(block) {
   return { event, data: data.length ? JSON.parse(data.join('\n')) : null };
 }
 
-// Domanda con risposta in streaming. onDelta riceve il testo man mano che
-// viene generato; la promise si risolve con la risposta completa (answer,
-// sources, conversation_id, message_id, cached).
+// Domanda con risposta in streaming. onImages riceve le immagini che la
+// risposta può inserire, onDelta il testo man mano che viene generato; la
+// promise si risolve con la risposta completa (answer, sources, images,
+// conversation_id, message_id, cached).
 // Senza conversationId il backend crea una nuova conversazione.
 // EventSource non permette POST né header, quindi leggiamo lo stream con fetch.
-export async function streamQuery(query, { conversationId = null, documentIds = [], onDelta } = {}) {
+export async function streamQuery(
+  query,
+  { conversationId = null, documentIds = [], onDelta, onImages } = {},
+) {
   const response = await rawRequest('/query/stream', jsonBody('POST', {
     query,
     conversation_id: conversationId,
@@ -132,6 +137,7 @@ export async function streamQuery(query, { conversationId = null, documentIds = 
       buffer = buffer.slice(end + 2);
 
       if (event === 'delta') onDelta?.(data.text);
+      else if (event === 'images') onImages?.(data.images);
       else if (event === 'done') return data;
       else if (event === 'error') throw new ApiError(data.detail, data.status_code);
     }
@@ -187,6 +193,29 @@ export async function openDocumentFile(documentId) {
     win?.close();
     throw error;
   }
+}
+
+// Le immagini dei documenti richiedono il token: ognuna viene scaricata una
+// volta sola e mostrata da un URL locale
+const imageUrls = new Map();
+
+export function getImageUrl(documentId, imageId) {
+  const key = `${documentId}/${imageId}`;
+  if (!imageUrls.has(key)) {
+    const url = rawRequest(`/documents/${documentId}/images/${imageId}`)
+      .then((response) => response.blob())
+      .then((blob) => URL.createObjectURL(blob));
+    url.catch(() => imageUrls.delete(key)); // in caso di errore si riprova la volta dopo
+    imageUrls.set(key, url);
+  }
+  return imageUrls.get(key);
+}
+
+function clearImageUrls() {
+  for (const url of imageUrls.values()) {
+    url.then((objectUrl) => URL.revokeObjectURL(objectUrl), () => {});
+  }
+  imageUrls.clear();
 }
 
 // Health check

@@ -620,6 +620,114 @@ body {
   color: #fca5a5;
 }
 
+/* Immagini dei documenti nelle risposte e negli estratti */
+.doc-image {
+  display: block;
+  margin: 0.6rem 0 0.4rem;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.doc-image-frame {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 1px solid #334155;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: #0f172a;
+  cursor: zoom-in;
+  transition: border-color 0.2s;
+}
+
+.doc-image-frame:hover:not(:disabled),
+.doc-image-frame:focus-visible {
+  border-color: #f97316;
+}
+
+.doc-image-frame:disabled {
+  cursor: default;
+}
+
+.doc-image-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 340px;
+  object-fit: contain;
+}
+
+.doc-image-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 260px;
+  max-width: 100%;
+  height: 150px;
+  color: #64748b;
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+.doc-image-caption {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.image-lightbox {
+  z-index: 1100;
+}
+
+.lightbox-content {
+  position: relative;
+  margin: 0;
+  max-width: min(1100px, 94vw);
+  max-height: 94vh;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: #1e293b;
+  border-radius: 0.75rem;
+}
+
+.lightbox-content img {
+  max-width: 100%;
+  max-height: 74vh;
+  object-fit: contain;
+  border-radius: 0.5rem;
+  background: #0f172a;
+}
+
+.lightbox-content figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-right: 2.5rem;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+  overflow-y: auto;
+}
+
+.lightbox-close {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  display: flex;
+  padding: 0.35rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: #0f172acc;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.lightbox-close:hover {
+  background: #f97316;
+}
+
 /* Cursore alla fine del testo mentre la risposta viene scritta */
 .message.streaming .message-content > :last-child:not(ul, ol)::after,
 .message.streaming .message-content > :is(ul, ol):last-child > li:last-child::after {
