@@ -9,6 +9,8 @@ _EXCERPT_RE = re.compile(r"^\[(\d+)\] \((.+?)\)\n(.+?)(?=\n\n\[\d+\] \(|\n</estr
 # Fine frase: punteggiatura seguita da maiuscola, senza tagliare abbreviazioni come "Art."
 _SENTENCE_END_RE = re.compile(r"(?<!\bArt)(?<!\bart)(?<!\bpag)(?<!\bn)(?<=[.!?])\s+(?=[A-ZÀ-Ý])")
 
+# Immagine in un estratto del prompt: "[img:2] (immagine: descrizione)" su una riga
+_IMAGE_LINE_RE = re.compile(r"\[img:(\d+)\] \(immagine: [^\n]*\)")
 # Parola con gli spazi che la seguono: unendo i pezzi si riottiene il testo
 _WORD_RE = re.compile(r"\s*\S+\s*")
 
@@ -58,5 +60,14 @@ class MockProvider:
                 f"Non ci sono documenti pertinenti su cui verificare la risposta.\n\n{DEMO_NOTE}"
             )
 
-        lines = [f"- {_best_sentence(text, question)} [{number}]" for number, _ref, text in excerpts[:3]]
+        lines = []
+        for number, _ref, text in excerpts[:3]:
+            # la frase più pertinente dell'estratto, seguita dalla sua prima immagine
+            images = _IMAGE_LINE_RE.findall(text)
+            plain = _IMAGE_LINE_RE.sub("", text)
+            sentence = _best_sentence(plain, question) if plain.strip() else "Vedi l'immagine del documento."
+            line = f"- {sentence} [{number}]"
+            if images:
+                line += f" [img:{images[0]}]"
+            lines.append(line)
         return "Secondo i documenti forniti:\n\n" + "\n".join(lines) + f"\n\n{DEMO_NOTE}"

@@ -82,7 +82,13 @@ async def load_context(
 
 
 async def save_turn(
-    db: AsyncSession, user: User, turn: Turn, answer: str, sources: list[dict], cached: bool
+    db: AsyncSession,
+    user: User,
+    turn: Turn,
+    answer: str,
+    sources: list[dict],
+    images: list[dict],
+    cached: bool,
 ) -> str:
     """Salva domanda e risposta in un'unica transazione; restituisce l'id della risposta"""
     if turn.is_new:
@@ -98,10 +104,22 @@ async def save_turn(
         conversation.title = conversation_service.make_title(turn.query)
     await conversation_service.add_message(db, conversation, "user", turn.query)
     message = await conversation_service.add_message(
-        db, conversation, "assistant", answer, sources=sources, cached=cached
+        db, conversation, "assistant", answer, sources=sources, images=images, cached=cached
     )
     await db.commit()
     return message.id
+
+
+async def cache_answer(turn: Turn, answer: str, sources: list[dict], images: list[dict]) -> None:
+    await cache_manager.set(
+        turn.cache_key,
+        {"answer": answer, "sources": sources, "images": images},
+        ttl=settings.CACHE_TTL,
+    )
+
+
+def cached_answer(cached: dict) -> tuple[str, list[dict], list[dict]]:
+    return cached["answer"], cached["sources"], cached.get("images", [])
 
 
 @router.post("/query", response_model=QueryResponse)
@@ -115,19 +133,19 @@ async def process_query(
     try:
         cached_response = await cache_manager.get(turn.cache_key)
         if cached_response:
-            answer, sources, cached = cached_response["answer"], cached_response["sources"], True
+            answer, sources, images = cached_answer(cached_response)
+            cached = True
         else:
             history, chunks = await load_context(db, user, turn)
-            answer, source_models = await ai_service.generate_response(
+            answer, source_models, image_models = await ai_service.generate_response(
                 turn.query, chunks, history=history
             )
             sources = [s.model_dump() for s in source_models]
+            images = [i.model_dump() for i in image_models]
             cached = False
-            await cache_manager.set(
-                turn.cache_key, {"answer": answer, "sources": sources}, ttl=settings.CACHE_TTL
-            )
+            await cache_answer(turn, answer, sources, images)
 
-        message_id = await save_turn(db, user, turn, answer, sources, cached)
+        message_id = await save_turn(db, user, turn, answer, sources, images, cached)
 
     except LLMError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e))
@@ -140,6 +158,7 @@ async def process_query(
     return QueryResponse(
         answer=answer,
         sources=sources,
+        images=images,
         conversation_id=turn.conversation_id,
         message_id=message_id,
         cached=cached,
@@ -153,8 +172,9 @@ def sse(event: str, data: dict) -> str:
 
 STREAM_DESCRIPTION = """Come `/query`, ma la risposta arriva come Server-Sent Events mentre viene generata:
 
+- `images` `{"images": [...]}`, se gli estratti contengono immagini: quelle che la risposta può inserire con il segnaposto `[img:n]`
 - `delta` `{"text": "..."}` per ogni pezzo di testo
-- `done` con gli stessi campi della risposta di `/query`: la risposta completa, le fonti citate e gli id
+- `done` con gli stessi campi della risposta di `/query`: la risposta completa, le fonti citate, le immagini inserite e gli id
 - `error` `{"detail": "...", "status_code": 503}` se la generazione non va a buon fine
 
 Domanda e risposta vengono salvate solo con `done`."""
@@ -182,25 +202,31 @@ async def stream_query(
     async def events():
         try:
             if cached_response:
-                answer, sources, cached = cached_response["answer"], cached_response["sources"], True
+                answer, sources, images = cached_answer(cached_response)
+                cached = True
             else:
                 stream = await ai_service.stream_response(turn.query, chunks, history=history)
+                # Le immagini che il modello può inserire arrivano prima del testo,
+                # così il client le mostra appena compare il loro segnaposto
+                if stream.available_images:
+                    available = [i.model_dump() for i in stream.available_images]
+                    yield sse("images", {"images": available})
                 async for delta in stream:
                     yield sse("delta", {"text": delta})
                 answer = stream.text
                 sources = [s.model_dump() for s in stream.sources()]
+                images = [i.model_dump() for i in stream.images()]
                 cached = False
-                await cache_manager.set(
-                    turn.cache_key, {"answer": answer, "sources": sources}, ttl=settings.CACHE_TTL
-                )
+                await cache_answer(turn, answer, sources, images)
 
             # Sessione propria: quella della richiesta non va usata dopo l'inizio della risposta
             async with database.SessionLocal() as session:
-                message_id = await save_turn(session, user, turn, answer, sources, cached)
+                message_id = await save_turn(session, user, turn, answer, sources, images, cached)
 
             done = QueryResponse(
                 answer=answer,
                 sources=sources,
+                images=images,
                 conversation_id=turn.conversation_id,
                 message_id=message_id,
                 cached=cached,

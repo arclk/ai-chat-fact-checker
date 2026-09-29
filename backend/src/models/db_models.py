@@ -72,6 +72,8 @@ class Message(Base):
     role: Mapped[str] = mapped_column(String(16))  # user | assistant
     content: Mapped[str] = mapped_column(Text)
     sources: Mapped[list | None] = mapped_column(JSON)
+    # Immagini dei documenti inserite nella risposta
+    images: Mapped[list | None] = mapped_column(JSON)
     cached: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 

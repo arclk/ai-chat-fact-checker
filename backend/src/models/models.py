@@ -13,6 +13,17 @@ class Source(BaseModel):
     document_id: Optional[str] = None
 
 
+class ImageRef(BaseModel):
+    """Immagine di un documento inserita nella risposta con il segnaposto [img:id]"""
+
+    id: int
+    image_id: str
+    document_id: Optional[str] = None
+    filename: str
+    page: Optional[int] = None
+    description: str
+
+
 class QueryRequest(BaseModel):
     query: str = Field(min_length=1, max_length=4000)
     # Se assente viene creata una nuova conversazione
@@ -25,6 +36,7 @@ class QueryRequest(BaseModel):
 class QueryResponse(BaseModel):
     answer: str
     sources: List[Source]
+    images: List[ImageRef] = []
     conversation_id: str
     message_id: str
     cached: bool = False
@@ -37,10 +49,11 @@ class MessageOut(BaseModel):
     role: str
     content: str
     sources: List[Source] = []
+    images: List[ImageRef] = []
     cached: bool = False
     created_at: datetime
 
-    @field_validator("sources", mode="before")
+    @field_validator("sources", "images", mode="before")
     @classmethod
     def _none_to_empty(cls, value):
         return value or []

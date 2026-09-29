@@ -57,12 +57,14 @@ async def add_message(
     content: str,
     sources: list[dict] | None = None,
     cached: bool = False,
+    images: list[dict] | None = None,
 ) -> Message:
     message = Message(
         conversation_id=conversation.id,
         role=role,
         content=content,
         sources=sources,
+        images=images,
         cached=cached,
     )
     db.add(message)

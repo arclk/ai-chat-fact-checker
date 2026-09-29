@@ -1,12 +1,15 @@
+import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from sqlalchemy import event
+from sqlalchemy import event, inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
 from src.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -38,6 +41,30 @@ def configure(url: str | None = None) -> None:
     SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 
+def _add_missing_columns(conn) -> None:
+    """Aggiunge alle tabelle esistenti le nuove colonne nullable dei modelli.
+
+    Non ci sono migrazioni: create_all crea le tabelle nuove ma non modifica quelle
+    esistenti, così un database creato da una versione precedente resta utilizzabile."""
+    inspector = inspect(conn)
+    for table in Base.metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue
+        existing = {column["name"] for column in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name in existing:
+                continue
+            if not column.nullable:
+                logger.warning(
+                    "Colonna %s.%s mancante e non nullable: ricrea il database",
+                    table.name, column.name,
+                )
+                continue
+            column_type = column.type.compile(dialect=conn.dialect)
+            conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {column_type}'))
+            logger.info("Aggiunta la colonna %s.%s", table.name, column.name)
+
+
 async def init_db() -> None:
     if engine is None:
         configure()
@@ -46,6 +73,7 @@ async def init_db() -> None:
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_add_missing_columns)
 
 
 async def close_db() -> None:

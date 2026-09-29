@@ -135,7 +135,7 @@ def test_database_is_not_locked_while_the_answer_is_generated(client, monkeypatc
         async with database.SessionLocal() as other:
             other.add(User(email="altro@example.com", password_hash="x"))
             await other.commit()
-        return "Risposta", []
+        return "Risposta", [], []
 
     monkeypatch.setattr(chat.ai_service, "generate_response", answer_while_someone_writes)
     response = client.post("/api/query", json={"query": "Domanda", "document_ids": []})
@@ -211,3 +211,45 @@ def test_stream_rejects_unknown_conversation_before_streaming(client):
     response = client.post("/api/query/stream", json={"query": "Ciao", "conversation_id": "inesistente"})
     assert response.status_code == 404
     assert response.json()["detail"] == "Conversazione non trovata"
+
+
+def upload_guide(client):
+    from tests.utils import make_pdf_with_images, make_png
+
+    pdf = make_pdf_with_images([["Per esportare il report apri il menu File", make_png(), "Poi scegli Esporta"]])
+    return client.post("/api/documents", files=[("files", ("guida.pdf", pdf, "application/pdf"))]).json()[0]
+
+
+def test_answer_includes_the_images_it_shows(client):
+    doc = upload_guide(client)
+    body = client.post("/api/query", json={"query": "Come esporto il report?"}).json()
+
+    [image] = body["images"]
+    assert f"[img:{image['id']}]" in body["answer"]
+    assert image["document_id"] == doc["id"]
+    assert image["page"] == 1
+    assert image["description"] == "Immagine a pagina 1"  # modalità demo
+    image_file = client.get(f"/api/documents/{doc['id']}/images/{image['image_id']}")
+    assert image_file.status_code == 200
+
+    # le immagini restano sul messaggio salvato
+    detail = client.get(f"/api/conversations/{body['conversation_id']}").json()
+    assert detail["messages"][1]["images"] == body["images"]
+    assert detail["messages"][0]["images"] == []
+
+
+def test_stream_sends_available_images_before_the_text(client):
+    upload_guide(client)
+    events = read_events(client.post("/api/query/stream", json={"query": "Come esporto il report?"}))
+
+    assert events[0][0] == "images"
+    available = events[0][1]["images"]
+    assert events[1][0] == "delta"
+    done = events[-1][1]
+    assert done["images"] == available
+    assert f"[img:{available[0]['id']}]" in done["answer"]
+
+    # anche dalla cache
+    data = {"query": "Come esporto il report?", "conversation_id": done["conversation_id"]}
+    cached = read_events(client.post("/api/query/stream", json=data))[-1][1]
+    assert cached["cached"] is True and cached["images"] == done["images"]
