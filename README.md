@@ -7,9 +7,10 @@ Chat assistant che risponde alle domande e permette di verificare ogni affermazi
 - **Risposte generate da Claude** (Anthropic) con citazioni `[n]` cliccabili verso gli estratti dei documenti
 - **Streaming**: la risposta compare man mano che viene scritta (Server-Sent Events)
 - **Fact-checking**: come fonti vengono mostrati solo gli estratti effettivamente citati, con documento, pagina e pertinenza
+- **Immagini nelle risposte**: al caricamento Claude descrive le immagini dei PDF (screenshot, schemi, foto) e la descrizione viene indicizzata con il testo; le risposte mostrano le immagini subito dopo il passaggio a cui si riferiscono, così una procedura si segue passo per passo con il suo screenshot
 - **RAG con ricerca ibrida**: embedding semantici (modello multilingue locale) combinati con BM25 sulle parole chiave
 - **Domande di follow-up**: il retrieval usa anche la domanda precedente come contesto
-- **Estrazione testo dai PDF** con suddivisione in chunk sovrapposti e numero di pagina per ogni estratto
+- **Estrazione di testo e immagini dai PDF** nell'ordine di lettura, con suddivisione in chunk sovrapposti e numero di pagina per ogni estratto
 - **Libreria documenti**: i PDF si caricano una volta sola e si sceglie su quali verificare ogni conversazione (nessuna selezione = tutta la libreria)
 - **Chat multiple** con titolo automatico, rinomina ed eliminazione; ogni conversazione ricorda i propri documenti
 - **Autenticazione** con account, password bcrypt e token JWT; ogni utente vede solo i propri dati
@@ -23,22 +24,25 @@ Chat assistant che risponde alle domande e permette di verificare ogni affermazi
 ```
 frontend/  React 18 + Vite
   components/   AuthPage, Workspace, Sidebar, Chat, Message, MarkdownAnswer,
-                SourceModal, DocumentsPanel
+                DocumentImage, SourceModal, DocumentsPanel
   hooks/        useConversations, useDocuments
   context/      AuthContext (token + utente corrente)
 
 backend/   FastAPI + SQLAlchemy async
   api/          auth, chat (/query), conversations, documents, health
   services/
-    pdf_service       estrazione testo per pagina (pypdf)
-    chunking          chunk sovrapposti che mantengono il numero di pagina
+    pdf_service       testo e immagini di ogni pagina nell'ordine di lettura (PyMuPDF)
+    image_service     descrizione delle immagini con Claude (vision) al caricamento
+    chunking          chunk sovrapposti che mantengono il numero di pagina e le immagini
     embeddings        fastembed (locale) o feature hashing (test/offline)
     vector_search     ricerca ibrida coseno + BM25
     ai_service        retrieval -> prompt con estratti numerati -> LLM (in streaming) -> fonti citate
     llm/              provider Claude (Anthropic SDK) e provider demo
 ```
 
-Flusso di una domanda: si recuperano i chunk dei documenti selezionati, si calcola l'embedding della domanda e si scelgono gli estratti più pertinenti; il modello riceve gli estratti numerati e risponde citandoli, e il testo viene inoltrato al browser man mano che arriva; a risposta completa il backend salva domanda e risposta e restituisce come fonti solo gli estratti citati.
+Flusso di un documento: al caricamento si estraggono testo e immagini di ogni pagina; le immagini (escluse icone e decorazioni) vengono descritte da Claude usando il testo della pagina come contesto, e la descrizione entra nel testo nel punto in cui compare l'immagine, con un segnaposto `[[img:id|descrizione]]` che il chunking non spezza mai.
+
+Flusso di una domanda: si recuperano i chunk dei documenti selezionati, si calcola l'embedding della domanda e si scelgono gli estratti più pertinenti; il modello riceve gli estratti numerati, con le immagini indicate come `[img:n]` seguito dalla descrizione, e risponde citando gli estratti e inserendo il segnaposto delle immagini utili dopo il passaggio a cui si riferiscono. Il testo viene inoltrato al browser man mano che arriva; a risposta completa il backend salva domanda e risposta e restituisce come fonti solo gli estratti citati e le immagini inserite.
 
 ## 🚀 Quick Start
 
@@ -98,6 +102,9 @@ Tutte le opzioni sono in [`backend/.env.example`](backend/.env.example). Le prin
 | `LLM_MODEL` | `claude-opus-5-5` | Modello Claude usato per le risposte |
 | `LLM_EFFORT` | `medium` | Profondità di ragionamento: `low`, `medium`, `high`, `xhigh`, `max` |
 | `LLM_REFUSAL_FALLBACK` | `true` | Se il modello declina una richiesta, l'API riprova su un modello di fallback |
+| `IMAGE_EXTRACTION` | `true` | Estrae le immagini dei PDF e le fa descrivere al modello (una chiamata per immagine) |
+| `IMAGE_DESCRIPTION_MODEL` | `LLM_MODEL` | Modello per le descrizioni; ne basta uno veloce, es. `claude-haiku-5-5` |
+| `MAX_IMAGES_PER_DOCUMENT` | `40` | Immagini descritte al massimo per documento |
 | `EMBEDDING_PROVIDER` | `local` | `local` (fastembed) oppure `hash` (senza download, per test) |
 | `EMBEDDING_MODEL` | `paraphrase-multilingual-MiniLM-L12-v2` | Modello di embedding; cambiandolo i documenti vengono re-indicizzati all'avvio |
 | `RETRIEVAL_TOP_K` | `5` | Estratti massimi passati al modello |
@@ -106,7 +113,9 @@ Tutte le opzioni sono in [`backend/.env.example`](backend/.env.example). Le prin
 | `JWT_SECRET` | generato | Se vuoto viene generato e salvato in `data/.jwt_secret` |
 | `RATE_LIMIT` | `60` | Domande al minuto per utente |
 
-Lo schema del database viene creato all'avvio. Non ci sono migrazioni: dopo un aggiornamento che modifica le tabelle, in sviluppo basta eliminare `backend/data/app.db`.
+Lo schema del database viene creato all'avvio, comprese le tabelle nuove e le nuove colonne facoltative di quelle esistenti. Non ci sono migrazioni: per altre modifiche alle tabelle, in sviluppo basta eliminare `backend/data/app.db`.
+
+Le immagini vengono estratte al caricamento: per averle nei documenti caricati prima di questa funzione, ricaricali. Senza API key le immagini compaiono comunque, ma con una descrizione generica che non aiuta la ricerca.
 
 ## 🔌 API
 
@@ -116,12 +125,13 @@ Lo schema del database viene creato all'avvio. Non ci sono migrazioni: dopo un a
 | `POST` | `/api/auth/login` | Login con email e password |
 | `GET` | `/api/auth/me` | Utente corrente |
 | `POST` | `/api/query` | Domanda: `{query, conversation_id?, document_ids?}` |
-| `POST` | `/api/query/stream` | Come `/api/query`, con la risposta in streaming: eventi SSE `delta`, poi `done` (o `error`) |
+| `POST` | `/api/query/stream` | Come `/api/query`, con la risposta in streaming: eventi SSE `images` (se ci sono immagini), `delta`, poi `done` (o `error`) |
 | `GET` / `POST` | `/api/conversations` | Elenco / creazione conversazioni |
 | `GET` / `PATCH` / `DELETE` | `/api/conversations/{id}` | Dettaglio con messaggi, rinomina e selezione documenti, eliminazione |
 | `GET` / `POST` | `/api/documents` | Libreria documenti / caricamento PDF |
 | `GET` / `DELETE` | `/api/documents/{id}` | Dettaglio / eliminazione |
 | `GET` | `/api/documents/{id}/file` | PDF originale |
+| `GET` | `/api/documents/{id}/images/{image_id}` | Immagine estratta dal documento |
 | `GET` | `/api/health` | Stato del servizio |
 
 Tutti gli endpoint tranne auth e health richiedono `Authorization: Bearer <token>`.
