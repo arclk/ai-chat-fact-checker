@@ -28,6 +28,18 @@ def get_llm() -> LLMProvider:
             image_effort=settings.IMAGE_DESCRIPTION_EFFORT,
         )
 
+    if provider == "claude-cli":
+        from src.services.llm.claude_cli import ClaudeCLIProvider
+
+        logger.info("LLM provider: CLI di Claude Code (%s)", settings.LLM_MODEL)
+        return ClaudeCLIProvider(
+            model=settings.LLM_MODEL,
+            effort=settings.LLM_EFFORT,
+            image_model=settings.IMAGE_DESCRIPTION_MODEL,
+            image_effort=settings.IMAGE_DESCRIPTION_EFFORT,
+            command=settings.CLAUDE_CLI_COMMAND,
+        )
+
     from src.services.llm.mock import MockProvider
 
     logger.warning("LLM provider: mock (nessuna API key configurata)")

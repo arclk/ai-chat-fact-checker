@@ -37,7 +37,7 @@ backend/   FastAPI + SQLAlchemy async
     embeddings        fastembed (locale) o feature hashing (test/offline)
     vector_search     ricerca ibrida coseno + BM25
     ai_service        retrieval -> prompt con estratti numerati -> LLM (in streaming) -> fonti citate
-    llm/              provider Claude (Anthropic SDK) e provider demo
+    llm/              provider Claude (Anthropic SDK), CLI di Claude Code e provider demo
 ```
 
 Flusso di un documento: al caricamento si estraggono testo e immagini di ogni pagina; le immagini (escluse icone e decorazioni) vengono descritte da Claude usando il testo della pagina come contesto, e la descrizione entra nel testo nel punto in cui compare l'immagine, con un segnaposto `[[img:id|descrizione]]` che il chunking non spezza mai.
@@ -63,6 +63,8 @@ cp backend/.env.example backend/.env
 ```
 
 Per usare Claude imposta `ANTHROPIC_API_KEY` in `backend/.env`. Senza chiave il backend parte comunque in modalità demo.
+
+In locale, se hai [Claude Code](https://claude.com/claude-code) installato e con il login fatto, puoi usare Claude anche senza API key impostando `LLM_PROVIDER=claude-cli`: il backend invia domande e immagini alla CLI `claude` in modalità non interattiva, senza strumenti né server MCP. È pensato solo per sviluppare sulla propria macchina: le richieste consumano i limiti del tuo abbonamento, non funziona nel container Docker e non va usato per servire altri utenti.
 
 Al primo avvio viene scaricato il modello di embedding (~220 MB) in `backend/data/models`.
 
@@ -98,7 +100,7 @@ Tutte le opzioni sono in [`backend/.env.example`](backend/.env.example). Le prin
 | Variabile | Default | Descrizione |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | – | Chiave API di Anthropic. Senza chiave si usa il provider demo |
-| `LLM_PROVIDER` | `auto` | `auto`, `anthropic` oppure `mock` |
+| `LLM_PROVIDER` | `auto` | `auto`, `anthropic`, `claude-cli` (CLI di Claude Code, solo in locale) oppure `mock` |
 | `LLM_MODEL` | `claude-opus-5-5` | Modello Claude usato per le risposte |
 | `LLM_EFFORT` | `medium` | Profondità di ragionamento: `low`, `medium`, `high`, `xhigh`, `max` |
 | `LLM_REFUSAL_FALLBACK` | `true` | Se il modello declina una richiesta, l'API riprova su un modello di fallback |

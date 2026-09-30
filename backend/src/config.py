@@ -63,7 +63,10 @@ class Settings(BaseSettings):
     RETRIEVAL_SEMANTIC_WEIGHT: float = 0.75  # peso della similarità semantica vs BM25
 
     # LLM
-    LLM_PROVIDER: str = "auto"  # auto | anthropic | mock
+    # auto | anthropic | claude-cli | mock
+    # claude-cli usa la CLI di Claude Code con il proprio login: solo per lo sviluppo in locale
+    LLM_PROVIDER: str = "auto"
+    CLAUDE_CLI_COMMAND: str = "claude"
     ANTHROPIC_API_KEY: str | None = None
     LLM_MODEL: str = "claude-opus-5-5"
     LLM_MAX_TOKENS: int = 16000
