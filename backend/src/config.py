@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # i passaggi pertinenti stanno sopra ~0.25 e quelli scollegati sotto ~0.1
     RETRIEVAL_MIN_SCORE: float = 0.15
     RETRIEVAL_SEMANTIC_WEIGHT: float = 0.75  # peso della similarità semantica vs BM25
+    # Se i documenti selezionati sono più corti di così (caratteri) il modello li riceve
+    # interi invece dei soli estratti più pertinenti. 0 = usa sempre la ricerca
+    RETRIEVAL_FULL_CONTEXT_CHARS: int = 12000
 
     # LLM
     # auto | anthropic | claude-cli | mock

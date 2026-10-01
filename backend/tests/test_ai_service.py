@@ -21,23 +21,25 @@ FILES = [
 
 
 async def test_only_cited_excerpts_become_sources():
-    llm = RecordingLLM("Fu completata nel 1889 [1].")
+    # gli estratti sono numerati nell'ordine del documento: la pagina 1 entra come
+    # vicina di quella trovata, la Torre Eiffel (pagina 2) è l'estratto [2]
+    llm = RecordingLLM("Fu completata nel 1889 [2].")
     answer, sources, _ = await AIService(llm=llm).generate_response("Quando fu completata la Torre Eiffel?", FILES)
 
-    assert answer == "Fu completata nel 1889 [1]."
+    assert answer == "Fu completata nel 1889 [2]."
     assert len(sources) == 1
-    assert sources[0].id == 1
+    assert sources[0].id == 2
     assert sources[0].page == 2
     assert sources[0].name == "storia.pdf"
 
 
 async def test_stream_response_yields_text_then_sources():
-    llm = RecordingLLM("Fu completata nel 1889 [1].")
+    llm = RecordingLLM("Fu completata nel 1889 [2].")
     answer = await AIService(llm=llm).stream_response("Quando fu completata la Torre Eiffel?", FILES)
 
     deltas = [delta async for delta in answer]
     assert len(deltas) > 1
-    assert answer.text == "Fu completata nel 1889 [1]."
+    assert answer.text == "Fu completata nel 1889 [2]."
     assert [s.page for s in answer.sources()] == [2]
 
 
@@ -69,7 +71,7 @@ async def test_retrieve_uses_embeddings_when_available():
     chunks = [{**c, "embedding": v} for c, v in zip(FILES, vectors)]
 
     excerpts = await AIService(llm=RecordingLLM("")).retrieve("Torre Eiffel Parigi", chunks)
-    assert excerpts[0]["page_number"] == 2
+    assert max(excerpts, key=lambda e: e["score"])["page_number"] == 2
     assert [e["id"] for e in excerpts] == list(range(1, len(excerpts) + 1))
 
 
@@ -90,7 +92,7 @@ async def test_follow_up_question_uses_previous_question():
     assert await service.retrieve("E quanto costa?", chunks) == []
 
     excerpts = await service.retrieve(
-        "E quanto costa?", chunks, previous_question="Parlami del canone di locazione"
+        "E quanto costa?", chunks, previous_questions=["Parlami del canone di locazione"]
     )
     assert excerpts[0]["page_number"] == 3
 
@@ -128,3 +130,63 @@ async def test_image_numbers_of_previous_answers_are_not_sent_again():
     ]
     await AIService(llm=llm).generate_response("E poi?", guide_chunks(), history=history)
     assert llm.calls[0][1]["content"] == "Apri il menu File [1]"
+
+
+def procedure_chunks():
+    """Un manuale lungo: la procedura di esportazione è a metà, su tre chunk"""
+    filler = [f"Capitolo {n}: impostazioni generali del programma e note di installazione." for n in range(6)]
+    steps = [
+        "Esportare il report delle vendite. Passo 1: dal menu principale apri Report.",
+        "Passo 2: scegli Vendite mensili e premi Genera.",
+        "Passo 3: premi Esporta e scegli il formato PDF.",
+    ]
+    texts = filler[:3] + steps + filler[3:]
+    chunks = [
+        {"filename": "manuale.pdf", "document_id": "doc-1", "page_number": i + 1, "text": t}
+        for i, t in enumerate(texts)
+    ]
+    other = {"filename": "altro.pdf", "document_id": "doc-2", "page_number": 1,
+             "text": "Passo 1: dal menu principale apri Report clienti."}
+    return chunks + [other]
+
+
+async def test_small_documents_are_given_whole_in_document_order(monkeypatch):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "RETRIEVAL_FULL_CONTEXT_CHARS", 12000)
+    chunks = procedure_chunks()
+    excerpts = await AIService(llm=RecordingLLM("")).retrieve("quali sono i passi da eseguire?", chunks)
+    assert [e["text"] for e in excerpts] == [c["text"] for c in chunks]
+    assert [e["id"] for e in excerpts] == list(range(1, len(chunks) + 1))
+
+
+async def test_neighbouring_chunks_complete_a_procedure(monkeypatch):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "RETRIEVAL_TOP_K", 1)
+    excerpts = await AIService(llm=RecordingLLM("")).retrieve("Come esporto il report delle vendite?",
+                                                              procedure_chunks())
+    # il chunk trovato più quello prima e quello dopo, nello stesso documento e in ordine
+    assert [e["page_number"] for e in excerpts] == [3, 4, 5]
+    assert "Passo 2" in excerpts[2]["text"]
+    assert {e["document_id"] for e in excerpts} == {"doc-1"}
+
+
+async def test_vague_follow_ups_keep_the_topic_of_the_conversation(monkeypatch):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "RETRIEVAL_TOP_K", 2)
+    llm = RecordingLLM("ok")
+    service = AIService(llm=llm)
+    history = [
+        {"role": "user", "content": "Come esporto il report delle vendite?"},
+        {"role": "assistant", "content": "Apri Report [1]"},
+        {"role": "user", "content": "poi"},
+        {"role": "assistant", "content": "Premi Genera [2]"},
+    ]
+    assert await service.retrieve("non ho capito", procedure_chunks()) == []
+
+    await service.generate_response("non ho capito", procedure_chunks(), history=history)
+    prompt = llm.calls[0][-1]["content"]
+    assert "Passo 1: dal menu principale apri Report." in prompt
+    assert "Passo 2: scegli Vendite mensili" in prompt

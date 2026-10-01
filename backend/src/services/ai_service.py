@@ -14,7 +14,6 @@ from src.services.prompts import (
     number_images,
     strip_image_refs,
 )
-from src.services.retrieval import ScoredChunk
 from src.services.vector_search import hybrid_search, to_confidence
 
 logger = logging.getLogger(__name__)
@@ -76,53 +75,86 @@ class AIService:
     def llm(self) -> LLMProvider:
         return self._llm or get_llm()
 
-    async def _search(self, query: str, chunks: List[dict], use_vectors: bool):
+    async def _scores(self, query: str, chunks: List[dict], use_vectors: bool) -> list[float]:
+        """Punteggio di pertinenza (ricerca semantica + parole chiave) di ogni chunk"""
         query_vector = None
         if use_vectors:
             try:
                 query_vector = await embeddings.embed_query(query)
             except Exception:
                 logger.exception("Embedding della query non riuscito, uso solo le parole chiave")
-        return hybrid_search(
+        results = hybrid_search(
             query,
             query_vector,
             chunks,
-            top_k=settings.RETRIEVAL_TOP_K,
+            top_k=len(chunks),
             semantic_weight=settings.RETRIEVAL_SEMANTIC_WEIGHT,
-            min_score=settings.RETRIEVAL_MIN_SCORE,
+            min_score=0.0,
         )
+        position = {id(chunk): i for i, chunk in enumerate(chunks)}
+        scores = [0.0] * len(chunks)
+        for result in results:
+            scores[position[id(result.chunk)]] = result.score
+        return scores
+
+    @staticmethod
+    def _with_neighbours(hits: list[int], chunks: List[dict], limit: int) -> set[int]:
+        """I chunk trovati più quelli subito dopo e subito prima nello stesso documento:
+        una procedura o un ragionamento spesso prosegue nel chunk successivo.
+        I vicini dei chunk più pertinenti hanno la precedenza, il successivo prima del precedente."""
+        def document(i: int):
+            return chunks[i].get("document_id") or chunks[i]["filename"]
+
+        selected = set(hits)
+        for i in hits:
+            for j in (i + 1, i - 1):
+                if len(selected) >= limit:
+                    return selected
+                if 0 <= j < len(chunks) and document(j) == document(i):
+                    selected.add(j)
+        return selected
 
     async def retrieve(
-        self, query: str, chunks: List[dict], previous_question: str | None = None
+        self, query: str, chunks: List[dict], previous_questions: List[str] | None = None
     ) -> list[dict]:
-        """Estratti più pertinenti alla domanda, numerati da 1.
+        """Estratti da dare al modello, numerati da 1 nell'ordine dei documenti.
 
-        Le domande di follow-up ("e quanto costa?") da sole non bastano a trovare
-        i passaggi giusti: se c'è una domanda precedente cerchiamo anche con
-        domanda precedente + attuale e teniamo per ogni chunk il punteggio migliore."""
+        chunks deve essere nell'ordine dei documenti (come da get_chunks).
+        - Se i documenti sono brevi (fino a RETRIEVAL_FULL_CONTEXT_CHARS caratteri) il
+          modello li riceve interi: anche una domanda generica ("quali sono i passi?")
+          vede tutta la procedura.
+        - Altrimenti si scelgono i RETRIEVAL_TOP_K chunk più pertinenti, sopra
+          RETRIEVAL_MIN_SCORE, insieme ai chunk vicini.
+        - Le domande di follow-up ("poi?", "non ho capito") da sole non trovano nulla:
+          si cerca anche con le domande precedenti e per ogni chunk vale il punteggio migliore."""
+        if not chunks:
+            return []
         use_vectors = any(c.get("embedding") is not None for c in chunks)
         queries = [query]
-        if previous_question:
-            queries.append(f"{previous_question}\n{query}")
+        if previous_questions:
+            queries.append("\n".join([*previous_questions, query]))
 
-        best: dict[int, ScoredChunk] = {}
+        scores = [0.0] * len(chunks)
         for q in queries:
-            for result in await self._search(q, chunks, use_vectors):
-                key = id(result.chunk)
-                if key not in best or result.score > best[key].score:
-                    best[key] = result
-        results = sorted(best.values(), key=lambda r: r.score, reverse=True)
-        results = results[: settings.RETRIEVAL_TOP_K]
+            scores = [max(a, b) for a, b in zip(scores, await self._scores(q, chunks, use_vectors))]
+
+        if sum(len(c["text"]) for c in chunks) <= settings.RETRIEVAL_FULL_CONTEXT_CHARS:
+            selected = set(range(len(chunks)))
+        else:
+            ranked = sorted(range(len(chunks)), key=lambda i: scores[i], reverse=True)
+            hits = [i for i in ranked[: settings.RETRIEVAL_TOP_K] if scores[i] >= settings.RETRIEVAL_MIN_SCORE]
+            selected = self._with_neighbours(hits, chunks, limit=3 * settings.RETRIEVAL_TOP_K)
+
         return [
             {
-                "id": i,
-                "filename": r.chunk["filename"],
-                "page_number": r.chunk["page_number"],
-                "text": r.chunk["text"],
-                "document_id": r.chunk.get("document_id"),
-                "score": r.score,
+                "id": n,
+                "filename": chunks[i]["filename"],
+                "page_number": chunks[i]["page_number"],
+                "text": chunks[i]["text"],
+                "document_id": chunks[i].get("document_id"),
+                "score": scores[i],
             }
-            for i, r in enumerate(results, 1)
+            for n, i in enumerate(sorted(selected), 1)
         ]
 
     async def stream_response(
@@ -132,11 +164,10 @@ class AIService:
         history: List[ChatMessage] | None = None,
     ) -> AnswerStream:
         """chunks: [{"text", "page_number", "filename", "embedding", ...}] dei documenti disponibili"""
-        # 1. Recupera gli estratti più rilevanti (ricerca semantica + parole chiave)
-        previous_question = next(
-            (m["content"] for m in reversed(history or []) if m["role"] == "user"), None
-        )
-        excerpts = await self.retrieve(query, chunks, previous_question)
+        # 1. Recupera gli estratti più rilevanti (ricerca semantica + parole chiave),
+        #    usando come contesto anche le ultime domande della conversazione
+        previous_questions = [m["content"] for m in history or [] if m["role"] == "user"][-3:]
+        excerpts = await self.retrieve(query, chunks, previous_questions)
 
         # 2. Chiedi al modello di rispondere citando gli estratti e inserendo le immagini utili.
         #    La cronologia contiene solo domande e risposte, senza gli estratti precedenti:

@@ -9,7 +9,7 @@ Chat assistant che risponde alle domande e permette di verificare ogni affermazi
 - **Fact-checking**: come fonti vengono mostrati solo gli estratti effettivamente citati, con documento, pagina e pertinenza
 - **Immagini nelle risposte**: al caricamento Claude descrive le immagini dei PDF (screenshot, schemi, foto) e la descrizione viene indicizzata con il testo; le risposte mostrano le immagini subito dopo il passaggio a cui si riferiscono, così una procedura si segue passo per passo con il suo screenshot
 - **RAG con ricerca ibrida**: embedding semantici (modello multilingue locale) combinati con BM25 sulle parole chiave
-- **Domande di follow-up**: il retrieval usa anche la domanda precedente come contesto
+- **Domande di follow-up**: il retrieval usa anche le ultime domande della conversazione, così "poi?" o "non ho capito" restano sull'argomento
 - **Estrazione di testo e immagini dai PDF** nell'ordine di lettura, con suddivisione in chunk sovrapposti e numero di pagina per ogni estratto
 - **Libreria documenti**: i PDF si caricano una volta sola e si sceglie su quali verificare ogni conversazione (nessuna selezione = tutta la libreria)
 - **Chat multiple** con titolo automatico, rinomina ed eliminazione; ogni conversazione ricorda i propri documenti
@@ -42,7 +42,7 @@ backend/   FastAPI + SQLAlchemy async
 
 Flusso di un documento: al caricamento si estraggono testo e immagini di ogni pagina; le immagini (escluse icone e decorazioni) vengono descritte da Claude usando il testo della pagina come contesto, e la descrizione entra nel testo nel punto in cui compare l'immagine, con un segnaposto `[[img:id|descrizione]]` che il chunking non spezza mai.
 
-Flusso di una domanda: si recuperano i chunk dei documenti selezionati, si calcola l'embedding della domanda e si scelgono gli estratti più pertinenti; il modello riceve gli estratti numerati, con le immagini indicate come `[img:n]` seguito dalla descrizione, e risponde citando gli estratti e inserendo il segnaposto delle immagini utili dopo il passaggio a cui si riferiscono. Il testo viene inoltrato al browser man mano che arriva; a risposta completa il backend salva domanda e risposta e restituisce come fonti solo gli estratti citati e le immagini inserite.
+Flusso di una domanda: si recuperano i chunk dei documenti selezionati. Se sono brevi il modello li riceve tutti; altrimenti si calcola l'embedding della domanda (insieme alle ultime domande della conversazione) e si scelgono gli estratti più pertinenti, aggiungendo i chunk subito prima e subito dopo perché una procedura spesso prosegue nel successivo. Gli estratti sono numerati nell'ordine dei documenti; il modello riceve gli estratti numerati, con le immagini indicate come `[img:n]` seguito dalla descrizione, e risponde citando gli estratti e inserendo il segnaposto delle immagini utili dopo il passaggio a cui si riferiscono. Il testo viene inoltrato al browser man mano che arriva; a risposta completa il backend salva domanda e risposta e restituisce come fonti solo gli estratti citati e le immagini inserite.
 
 ## 🚀 Quick Start
 
@@ -113,6 +113,7 @@ Tutte le opzioni sono in [`backend/.env.example`](backend/.env.example). Le prin
 | `EMBEDDING_MODEL` | `paraphrase-multilingual-MiniLM-L12-v2` | Modello di embedding; cambiandolo i documenti vengono re-indicizzati all'avvio |
 | `RETRIEVAL_TOP_K` | `5` | Estratti massimi passati al modello |
 | `RETRIEVAL_MIN_SCORE` | `0.15` | Soglia sotto cui un estratto viene scartato |
+| `RETRIEVAL_FULL_CONTEXT_CHARS` | `12000` | Sotto questa lunghezza (caratteri) i documenti selezionati vengono passati interi al modello |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./data/app.db` | Database SQLAlchemy async |
 | `JWT_SECRET` | generato | Se vuoto viene generato e salvato in `data/.jwt_secret` |
 | `RATE_LIMIT` | `60` | Domande al minuto per utente |

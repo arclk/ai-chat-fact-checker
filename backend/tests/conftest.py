@@ -16,6 +16,9 @@ def mock_llm(monkeypatch):
     monkeypatch.setattr(settings, "EMBEDDING_PROVIDER", "hash")
     monkeypatch.setattr(settings, "REINDEX_ON_STARTUP", False)
     monkeypatch.setattr(MockProvider, "delay", 0)
+    # i documenti dei test sono minuscoli: senza questo verrebbero sempre passati interi
+    # al modello e i test non verificherebbero la scelta degli estratti
+    monkeypatch.setattr(settings, "RETRIEVAL_FULL_CONTEXT_CHARS", 0)
     get_llm.cache_clear()
     get_embedder.cache_clear()
     yield

@@ -35,9 +35,9 @@ def test_query_uses_selected_documents(client):
     assert response.status_code == 200
     sources = response.json()["sources"]
     assert {s["name"] for s in sources} == {"monumenti.pdf"}
-    assert sources[0]["page"] == 2
-    assert sources[0]["document_id"] == monumenti["id"]
-    assert "330" in sources[0]["content"]
+    eiffel = next(s for s in sources if "330" in s["content"])
+    assert eiffel["page"] == 2
+    assert eiffel["document_id"] == monumenti["id"]
 
 
 def test_query_without_selection_searches_whole_library(client):

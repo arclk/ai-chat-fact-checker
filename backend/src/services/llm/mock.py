@@ -14,7 +14,10 @@ _IMAGE_LINE_RE = re.compile(r"\[img:(\d+)\] \(immagine: [^\n]*\)")
 # Parola con gli spazi che la seguono: unendo i pezzi si riottiene il testo
 _WORD_RE = re.compile(r"\s*\S+\s*")
 
-DEMO_NOTE = "_(Modalità demo: configura ANTHROPIC_API_KEY per usare Claude.)_"
+DEMO_NOTE = (
+    "_(Modalità demo: risposta composta dalle frasi degli estratti, senza un modello. "
+    "Per usare Claude configura ANTHROPIC_API_KEY oppure, in locale, LLM_PROVIDER=claude-cli.)_"
+)
 
 
 def _sentences(text: str) -> list[str]:
