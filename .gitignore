@@ -3,6 +3,7 @@ __pycache__/
 .venv
 
 /backend/uploads/*.pdf
+/backend/uploads/images/
 
 # Node
 node_modules/
