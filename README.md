@@ -123,7 +123,9 @@ Lo schema del database viene creato all'avvio, comprese le tabelle nuove e le nu
 
 Le immagini vengono estratte al caricamento: per averle nei documenti caricati prima di questa funzione, ricaricali. Senza API key le immagini compaiono comunque, ma con una descrizione generica che non aiuta la ricerca.
 
-Il wiki dei documenti caricati in modalità demo, o rimasti a metà, viene scritto all'avvio successivo con un modello disponibile. Nel pannello **Documenti** un documento mostra "Indice in preparazione" finché il wiki non è pronto; nel frattempo è cercato per parole chiave.
+Il wiki dei documenti caricati in modalità demo, o rimasti a metà, viene scritto all'avvio successivo con un modello disponibile. Nel pannello **Documenti** un documento mostra "Indice in preparazione" finché il wiki non è pronto; nel frattempo è cercato per parole chiave. Il pulsante con il libro apre l'indice del documento: riassunto e argomenti, con pagine, parole chiave e domande tipiche, e una ricerca tra gli argomenti.
+
+Il wiki è salvato nel database, nella colonna `wiki` della tabella `documents`: contiene solo riassunti e rimandi ai chunk, il testo resta nei chunk del documento. Le risposte date mentre un wiki era in preparazione non vengono riusate dalla cache quando è pronto.
 
 ## 🔌 API
 
@@ -140,6 +142,7 @@ Il wiki dei documenti caricati in modalità demo, o rimasti a metà, viene scrit
 | `GET` / `DELETE` | `/api/documents/{id}` | Dettaglio / eliminazione |
 | `GET` | `/api/documents/{id}/file` | PDF originale |
 | `GET` | `/api/documents/{id}/images/{image_id}` | Immagine estratta dal documento |
+| `GET` | `/api/documents/{id}/wiki` | Wiki del documento: stato, riassunto e argomenti con le pagine che li coprono |
 | `GET` | `/api/health` | Stato del servizio |
 
 Tutti gli endpoint tranne auth e health richiedono `Authorization: Bearer <token>`.

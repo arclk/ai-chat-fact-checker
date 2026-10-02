@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { FileText, Upload, Trash2, ExternalLink, X, Loader2 } from 'lucide-react';
+import { FileText, Upload, Trash2, ExternalLink, X, Loader2, BookOpen } from 'lucide-react';
+import WikiModal from './WikiModal';
 import { openDocumentFile } from '../services/api';
 
 function formatSize(bytes) {
@@ -11,6 +12,8 @@ function formatSize(bytes) {
 function DocumentsPanel({ library, selectedIds, onSelectionChange, onClose }) {
   const { documents, loading, uploading, error, upload, remove } = library;
   const [dragging, setDragging] = useState(false);
+  // Documento di cui è aperto l'indice degli argomenti
+  const [wikiDocument, setWikiDocument] = useState(null);
   const fileInputRef = useRef();
 
   const handleFiles = (fileList) => {
@@ -132,6 +135,19 @@ function DocumentsPanel({ library, selectedIds, onSelectionChange, onClose }) {
                 </span>
               )}
             </div>
+            {doc.chunk_count > 0 && (
+              <button
+                className="icon-btn"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setWikiDocument(doc);
+                }}
+                title="Indice degli argomenti"
+                aria-label={`Indice degli argomenti di ${doc.filename}`}
+              >
+                <BookOpen size={16} />
+              </button>
+            )}
             <button
               className="icon-btn"
               onClick={(e) => {
@@ -152,6 +168,10 @@ function DocumentsPanel({ library, selectedIds, onSelectionChange, onClose }) {
           </label>
         ))}
       </div>
+
+      {wikiDocument && (
+        <WikiModal doc={wikiDocument} onClose={() => setWikiDocument(null)} />
+      )}
     </aside>
   );
 }

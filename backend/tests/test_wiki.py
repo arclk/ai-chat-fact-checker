@@ -286,3 +286,31 @@ def test_answers_given_before_the_wiki_was_ready_are_not_reused(client, use_llm)
     assert after["cached"] is False  # rigenerata con il wiki
     assert after["sources"][0]["topic"] == "Pulizia con acqua tiepida."
     assert client.post("/api/query", json=ask).json()["cached"] is True
+
+
+def test_wiki_endpoint_shows_topics_with_their_pages(anon_client, use_llm):
+    from tests.conftest import auth_headers
+
+    alice = auth_headers(anon_client, "alice@example.com")
+    bob = auth_headers(anon_client, "bob@example.com")
+    llm = use_llm(WikiLLM(outline={"riassunto": "Manuale del frigo.", "lingue": ["it"], "pagine": [[1, 9]]}))
+    pdf = make_pdf(["Pulizia con acqua tiepida.", "Sbrinamento automatico."])
+    doc = anon_client.post("/api/documents", files=[("files", ("m.pdf", pdf, "application/pdf"))],
+                           headers=alice).json()[0]
+    url = f"/api/documents/{doc['id']}/wiki"
+
+    pending = anon_client.get(url, headers=alice).json()
+    assert pending == {"status": "pending", "summary": None, "languages": [], "topics": []}
+
+    asyncio.run(wiki_service.build_pending(database.SessionLocal, llm))
+    wiki = anon_client.get(url, headers=alice).json()
+    assert wiki["status"] == "ready"
+    assert wiki["summary"] == "Manuale del frigo."
+    assert wiki["languages"] == ["it"]
+    assert [(t["title"], t["pages"]) for t in wiki["topics"]] == [
+        ("Pulizia con acqua tiepida.", [1]),
+        ("Sbrinamento automatico.", [2]),
+    ]
+    assert wiki["topics"][0]["keywords"] == ["x"] and wiki["topics"][0]["questions"] == ["?"]
+
+    assert anon_client.get(url, headers=bob).status_code == 404

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.database import get_db
 from src.dependencies import get_current_user
 from src.models.db_models import Document, DocumentChunk, DocumentImage, User
-from src.models.models import DocumentOut
+from src.models.models import DocumentOut, DocumentWikiOut, WikiTopicOut
 from src import database
 from src.services import document_service, wiki_service
 from src.services.llm import get_llm
@@ -99,6 +99,41 @@ async def download_document(
         media_type="application/pdf",
         filename=document.filename,
         content_disposition_type="inline",
+    )
+
+
+@router.get("/{document_id}/wiki", response_model=DocumentWikiOut)
+async def get_document_wiki(
+    document_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Riassunto e argomenti del documento, con le pagine che li coprono"""
+    document = await document_service.get_owned(db, user, document_id)
+    status = _index_status(document)
+    if status != "ready" or not document.wiki:
+        return DocumentWikiOut(status=status)
+
+    result = await db.execute(
+        select(DocumentChunk.chunk_index, DocumentChunk.page_number)
+        .where(DocumentChunk.document_id == document_id)
+    )
+    page_of = dict(result.all())
+    wiki = document.wiki
+    return DocumentWikiOut(
+        status=status,
+        summary=wiki.get("riassunto") or None,
+        languages=wiki.get("lingue") or [],
+        topics=[
+            WikiTopicOut(
+                title=topic["titolo"],
+                summary=topic.get("riassunto", ""),
+                keywords=topic.get("parole_chiave", []),
+                questions=topic.get("domande", []),
+                pages=sorted({page_of[c] for c in topic.get("chunk", []) if c in page_of}),
+            )
+            for topic in wiki.get("argomenti", [])
+        ],
     )
 
 

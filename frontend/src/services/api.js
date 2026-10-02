@@ -175,6 +175,11 @@ export function uploadDocuments(files) {
   return request('/documents', { method: 'POST', body: formData });
 }
 
+// Riassunto e argomenti del documento scritti da Claude, con le pagine che li coprono
+export function getDocumentWiki(documentId) {
+  return request(`/documents/${documentId}/wiki`);
+}
+
 export function deleteDocument(documentId) {
   return request(`/documents/${documentId}`, { method: 'DELETE' });
 }

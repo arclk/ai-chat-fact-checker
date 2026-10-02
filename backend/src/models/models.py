@@ -100,6 +100,23 @@ class DocumentOut(BaseModel):
     created_at: datetime
 
 
+class WikiTopicOut(BaseModel):
+    title: str
+    summary: str = ""
+    keywords: List[str] = []
+    questions: List[str] = []
+    pages: List[int] = []
+
+
+class DocumentWikiOut(BaseModel):
+    """Il wiki di un documento: l'indice degli argomenti scritto dal modello"""
+
+    status: str  # come DocumentOut.index_status
+    summary: Optional[str] = None
+    languages: List[str] = []
+    topics: List[WikiTopicOut] = []
+
+
 class UserCredentials(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
