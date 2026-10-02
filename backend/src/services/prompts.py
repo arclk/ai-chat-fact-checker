@@ -1,3 +1,4 @@
+import json
 import re
 
 from src.services.image_markers import MARKER_RE
@@ -105,3 +106,105 @@ def extract_citations(answer: str) -> list[int]:
             if num not in seen:
                 seen.append(num)
     return seen
+
+
+# ============= Wiki dei documenti =============
+# Al caricamento Claude scrive un indice degli argomenti di ogni documento, con i
+# chunk originali che li coprono. A ogni domanda sceglie gli argomenti pertinenti e
+# il modello che risponde riceve il testo originale di quei chunk.
+
+WIKI_OUTLINE_PROMPT = """Ricevi l'inizio di ogni pagina di un documento, per preparare il suo indice.
+
+- Scrivi un riassunto del documento in 2-3 frasi: che cos'è, a che cosa serve e che cosa copre.
+- Se il documento ripete gli stessi contenuti in più lingue (per esempio un manuale tradotto), indica solo le pagine della versione da indicizzare: quella in italiano se c'è, altrimenti la lingua principale. Altrimenti indica tutte le pagine.
+- Escludi solo le pagine senza contenuti (bianche o con il solo numero di pagina).
+
+Rispondi solo con un oggetto JSON in questa forma, dove "pagine" è un elenco di intervalli [prima, ultima]:
+{"riassunto": "...", "lingue": ["it"], "pagine": [[1, 12]]}"""
+
+WIKI_TOPICS_PROMPT = """Costruisci una parte del wiki di un documento: l'indice che un assistente userà per ritrovare le informazioni quando risponde alle domande degli utenti. Il testo è diviso in chunk numerati, nel formato [c12] (pagina 5); le immagini compaiono come "Immagine: descrizione".
+
+Crea una voce per ogni informazione che un utente potrebbe cercare: procedure, problemi e soluzioni, avvertenze, impostazioni, dati tecnici, concetti. Per ogni voce:
+- "titolo": breve e specifico, per esempio "Pulizia dell'interno" e non "Manutenzione".
+- "riassunto": 1-2 frasi su che cosa dice il documento, con i dettagli che servono a riconoscerla (valori, nomi di comandi e pulsanti, condizioni).
+- "parole_chiave": le parole che un utente userebbe, compresi i sinonimi di quelle del documento (per esempio "spegnere" se il testo dice "arresto").
+- "domande": 2-3 domande come le farebbe un utente.
+- "chunk": i numeri di tutti i chunk che servono per rispondere; una procedura divisa su più chunk li elenca tutti.
+
+Copri tutto il testo: ogni chunk con contenuti utili deve comparire in almeno una voce. Scrivi nella lingua del testo.
+
+Rispondi solo con un oggetto JSON in questa forma:
+{"argomenti": [{"titolo": "...", "riassunto": "...", "parole_chiave": ["..."], "domande": ["..."], "chunk": [12, 13]}]}"""
+
+ROUTING_PROMPT = """Sei il bibliotecario di un assistente che risponde alle domande sui documenti dell'utente. Ricevi l'indice degli argomenti dei documenti e una conversazione, e scegli gli argomenti che contengono le informazioni per rispondere all'ultima domanda.
+
+- Interpreta la domanda alla luce della conversazione: "poi?", "non ho capito" o "e se...?" si riferiscono all'argomento di cui si sta parlando.
+- Scegli tutti gli argomenti necessari, dal più importante, al massimo {max_topics}. Per una domanda generale su un documento scegli quelli che ne danno una panoramica.
+- Se la domanda non riguarda i documenti (un saluto, una domanda generica) o nessun argomento è pertinente, non sceglierne nessuno.
+
+Rispondi solo con un oggetto JSON in questa forma: {{"argomenti": ["A3", "A12"]}}
+
+<indice>
+{index}
+</indice>"""
+
+
+def parse_json_object(text: str) -> dict:
+    """Il primo oggetto JSON nel testo, anche se il modello lo racchiude tra ```json e ```"""
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        raise ValueError("la risposta non contiene un oggetto JSON")
+    value = json.loads(text[start : end + 1])
+    if not isinstance(value, dict):
+        raise ValueError("la risposta non è un oggetto JSON")
+    return value
+
+
+def build_outline_prompt(filename: str, page_starts: list[tuple[int, str]]) -> str:
+    pages = "\n".join(f"[pagina {number}] {text}" for number, text in page_starts)
+    return f"Documento: {filename}\n\n<pagine>\n{pages}\n</pagine>"
+
+
+def build_topics_prompt(filename: str, chunks: list[dict]) -> str:
+    """chunks: [{"index", "page_number", "text"}] con il testo già leggibile"""
+    first, last = chunks[0]["page_number"], chunks[-1]["page_number"]
+    body = "\n\n".join(f"[c{c['index']}] (pagina {c['page_number']})\n{c['text']}" for c in chunks)
+    return f"Documento: {filename}, pagine {first}-{last}\n\n<documento>\n{body}\n</documento>"
+
+
+def build_wiki_index(documents: list[dict]) -> tuple[str, dict[str, tuple[str, dict]]]:
+    """Indice degli argomenti dei documenti per il bibliotecario.
+
+    documents: [{"document_id", "filename", "wiki"}]. Restituisce il testo dell'indice
+    e la mappa id argomento ("A1", ...) -> (document_id, argomento). Gli id dipendono
+    solo dai documenti, così per la stessa libreria l'indice è identico e va in cache."""
+    lines: list[str] = []
+    topics: dict[str, tuple[str, dict]] = {}
+    for document in documents:
+        wiki = document["wiki"]
+        lines.append(f'<documento nome="{document["filename"]}">')
+        if wiki.get("riassunto"):
+            lines.append(f"Riassunto: {wiki['riassunto']}")
+        for topic in wiki.get("argomenti", []):
+            topic_id = f"A{len(topics) + 1}"
+            topics[topic_id] = (document["document_id"], topic)
+            details = [topic.get("riassunto", "")]
+            if topic.get("parole_chiave"):
+                details.append("parole chiave: " + ", ".join(topic["parole_chiave"]))
+            if topic.get("domande"):
+                details.append("domande: " + " ".join(topic["domande"]))
+            lines.append(f"{topic_id}. {topic['titolo']}: " + " | ".join(d for d in details if d))
+        lines.append("</documento>")
+    return "\n".join(lines), topics
+
+
+def build_routing_request(query: str, history: list[dict], max_messages: int = 6) -> str:
+    """La conversazione recente (risposte accorciate) e la domanda da instradare"""
+    turns = []
+    for message in history[-max_messages:]:
+        content = strip_image_refs(message["content"])
+        if message["role"] == "assistant" and len(content) > 400:
+            content = content[:400].rsplit(" ", 1)[0] + " …"
+        turns.append(f"{'Utente' if message['role'] == 'user' else 'Assistente'}: {content}")
+    conversation = f"<conversazione>\n{chr(10).join(turns)}\n</conversazione>\n\n" if turns else ""
+    return f"{conversation}Domanda: {query}"

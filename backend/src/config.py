@@ -48,19 +48,22 @@ class Settings(BaseSettings):
     IMAGE_DESCRIPTION_EFFORT: str | None = "low"  # None per non inviare il parametro
     IMAGE_DESCRIPTION_CONCURRENCY: int = 4  # descrizioni in parallelo
 
-    # Embedding per la ricerca semantica
-    EMBEDDING_PROVIDER: str = "local"  # local | hash
-    EMBEDDING_MODEL: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-    EMBEDDING_CACHE_DIR: Path | None = None  # default: DATA_DIR/models
-    # All'avvio indicizza i documenti senza embedding del modello configurato
-    REINDEX_ON_STARTUP: bool = True
+    # Wiki dei documenti: al caricamento Claude scrive l'indice degli argomenti di ogni
+    # documento, con i chunk che li coprono; a ogni domanda sceglie gli argomenti
+    # pertinenti e il modello che risponde riceve il testo originale di quei chunk
+    WIKI_AUTO_BUILD: bool = True  # costruisce in background i wiki mancanti, anche all'avvio
+    WIKI_MODEL: str | None = None  # default: LLM_MODEL
+    WIKI_EFFORT: str | None = "medium"
+    WIKI_PART_CHARS: int = 40000  # testo letto da ogni chiamata (le parti vanno in parallelo)
+    WIKI_CONCURRENCY: int = 3
+    WIKI_ROUTING_MODEL: str | None = None  # default: LLM_MODEL; ne basta uno veloce
+    WIKI_ROUTING_EFFORT: str | None = "low"
+    WIKI_MAX_TOPICS: int = 6  # argomenti scelti al massimo per domanda
+    WIKI_MAX_CONTEXT_CHARS: int = 30000  # testo massimo degli argomenti scelti
 
-    # Retrieval
-    RETRIEVAL_TOP_K: int = 5  # estratti massimi passati al modello
-    # Sotto questa soglia un estratto è scartato. Con il modello multilingue di default
-    # i passaggi pertinenti stanno sopra ~0.25 e quelli scollegati sotto ~0.1
-    RETRIEVAL_MIN_SCORE: float = 0.15
-    RETRIEVAL_SEMANTIC_WEIGHT: float = 0.75  # peso della similarità semantica vs BM25
+    # Ricerca per parole chiave (BM25): per i documenti senza wiki e in modalità demo
+    RETRIEVAL_TOP_K: int = 5  # chunk trovati, a cui si aggiungono quelli vicini
+    RETRIEVAL_MIN_SCORE: float = 0.15  # sotto questa soglia un chunk è scartato
     # Se i documenti selezionati sono più corti di così (caratteri) il modello li riceve
     # interi invece dei soli estratti più pertinenti. 0 = usa sempre la ricerca
     RETRIEVAL_FULL_CONTEXT_CHARS: int = 12000

@@ -32,6 +32,7 @@ class ClaudeProvider:
     """Provider basato sulle API di Anthropic (Claude)"""
 
     name = "anthropic"
+    offline = False
 
     def __init__(
         self,
@@ -52,7 +53,13 @@ class ClaudeProvider:
         self.image_model = image_model or model
         self.image_effort = image_effort
 
-    async def stream(self, system: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
+    async def stream(
+        self,
+        system: str,
+        messages: list[ChatMessage],
+        model: str | None = None,
+        effort: str | None = None,
+    ) -> AsyncIterator[str]:
         kwargs = {}
         if self.refusal_fallback:
             # Se il modello declina per policy, l'API riprova su un modello di fallback,
@@ -62,12 +69,12 @@ class ClaudeProvider:
 
         try:
             async with self.client.beta.messages.stream(
-                model=self.model,
+                model=model or self.model,
                 max_tokens=self.max_tokens,
                 # Il system prompt è stabile: lo mettiamo in cache tra le richieste
                 system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
                 messages=messages,
-                output_config={"effort": self.effort},
+                output_config={"effort": effort or self.effort},
                 **kwargs,
             ) as stream:
                 async for text in stream.text_stream:

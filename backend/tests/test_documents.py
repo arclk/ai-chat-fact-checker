@@ -52,58 +52,7 @@ def test_delete_document(client, tmp_upload_dir):
     assert client.get("/api/documents").json() == []
 
 
-def test_uploaded_document_is_indexed(client):
-    import asyncio
-
-    import numpy as np
-    from sqlalchemy import select
-    from src import database
-    from src.models.db_models import DocumentChunk
-
+def test_without_a_model_documents_use_keyword_search(client):
+    # in modalità demo il wiki non si può costruire: resta la ricerca per parole chiave
     doc = upload(client, "a.pdf", ["Prima pagina", "Seconda pagina"]).json()[0]
-    assert doc["indexed"] is True
-
-    async def load():
-        async with database.SessionLocal() as db:
-            rows = await db.execute(select(DocumentChunk).where(DocumentChunk.document_id == doc["id"]))
-            return rows.scalars().all()
-
-    chunks = asyncio.run(load())
-    vectors = [np.frombuffer(c.embedding, dtype=np.float32) for c in chunks]
-    assert len(vectors) == 2
-    assert all(np.isclose(np.linalg.norm(v), 1.0) for v in vectors)
-
-
-def test_embedding_failure_does_not_block_upload(client, monkeypatch):
-    from src.services import embeddings
-
-    async def broken(texts):
-        raise RuntimeError("modello non disponibile")
-
-    monkeypatch.setattr(embeddings, "embed_documents", broken)
-    response = upload(client, "a.pdf", ["Testo"])
-    assert response.status_code == 201
-    assert response.json()[0]["indexed"] is False
-
-
-def test_reindex_stale_documents(client, monkeypatch):
-    import asyncio
-
-    from src import database
-    from src.services import document_service, embeddings
-
-    async def broken(texts):
-        raise RuntimeError("modello non disponibile")
-
-    # documento caricato mentre il modello non era disponibile
-    with monkeypatch.context() as m:
-        m.setattr(embeddings, "embed_documents", broken)
-        doc = upload(client, "a.pdf", ["Testo da indicizzare"]).json()[0]
-    assert doc["indexed"] is False
-
-    count = asyncio.run(document_service.reindex_stale_documents(database.SessionLocal))
-    assert count == 1
-    assert client.get(f"/api/documents/{doc['id']}").json()["indexed"] is True
-
-    # già aggiornato: niente da fare
-    assert asyncio.run(document_service.reindex_stale_documents(database.SessionLocal)) == 0
+    assert doc["index_status"] == "keywords"

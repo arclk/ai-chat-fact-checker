@@ -131,7 +131,7 @@ def test_database_is_not_locked_while_the_answer_is_generated(client, monkeypatc
     from src.api import chat
     from src.models.db_models import User
 
-    async def answer_while_someone_writes(query, chunks, history=None):
+    async def answer_while_someone_writes(query, chunks, history=None, wikis=None):
         async with database.SessionLocal() as other:
             other.add(User(email="altro@example.com", password_hash="x"))
             await other.commit()

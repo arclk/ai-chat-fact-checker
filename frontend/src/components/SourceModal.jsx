@@ -22,9 +22,16 @@ function SourceModal({ source, onClose }) {
             {source.page && (
               <span className="page-badge">Pagina {source.page}</span>
             )}
-            <span className="confidence-badge">
-              Confidenza: {source.confidence}%
-            </span>
+            {source.topic && (
+              <span className="topic-badge" title="Argomento dell'indice del documento da cui viene l'estratto">
+                Argomento: {source.topic}
+              </span>
+            )}
+            {source.confidence != null && (
+              <span className="confidence-badge">
+                Confidenza: {source.confidence}%
+              </span>
+            )}
           </div>
           <div className="source-content">
             {splitImageMarkers(source.content, source).map((part, index) => (

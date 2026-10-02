@@ -1,14 +1,13 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
-import asyncio
 import logging
 
 from src.api import auth, chat, conversations, documents, health
 from src.config import settings
 from src import database
 from src.database import init_db, close_db
-from src.services.document_service import reindex_stale_documents
+from src.services import wiki_service
 from src.services.cache_service import cache_manager
 
 # Setup logging
@@ -21,26 +20,14 @@ async def lifespan(app: FastAPI):
     await init_db()
     await cache_manager.initialize()
 
-    reindex_task = None
-    if settings.REINDEX_ON_STARTUP:
-        # in background: il caricamento del modello non deve ritardare l'avvio
-        reindex_task = asyncio.create_task(_reindex())
+    # in background: i wiki dei documenti caricati senza un modello, o rimasti a metà
+    wiki_service.schedule(database.SessionLocal)
 
     yield
     # Shutdown
-    if reindex_task and not reindex_task.done():
-        reindex_task.cancel()
+    wiki_service.stop()
     await cache_manager.cleanup()
     await close_db()
-
-
-async def _reindex():
-    try:
-        count = await reindex_stale_documents(database.SessionLocal)
-        if count:
-            logger.info("Indicizzati %d documenti", count)
-    except Exception:
-        logger.exception("Indicizzazione dei documenti all'avvio non riuscita")
     
 # Create app
 app = FastAPI(

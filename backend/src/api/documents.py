@@ -10,8 +10,9 @@ from src.database import get_db
 from src.dependencies import get_current_user
 from src.models.db_models import Document, DocumentChunk, DocumentImage, User
 from src.models.models import DocumentOut
-from src.services import document_service
-from src.services.embeddings import get_embedder
+from src import database
+from src.services import document_service, wiki_service
+from src.services.llm import get_llm
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -24,9 +25,17 @@ def _to_out(document: Document, chunk_count: int, image_count: int) -> DocumentO
         page_count=document.page_count,
         chunk_count=chunk_count,
         image_count=image_count,
-        indexed=document.embedding_model == get_embedder().name,
+        index_status=_index_status(document),
         created_at=document.created_at,
     )
+
+
+def _index_status(document: Document) -> str:
+    if document.wiki_status == "ready":
+        return "ready"
+    if get_llm().offline:
+        return "keywords"  # senza un modello il wiki non si può costruire
+    return document.wiki_status or "pending"
 
 
 def _count(model, document_id):
@@ -61,6 +70,8 @@ async def upload_documents(
 
     documents = [await document_service.ingest_upload(db, file, user) for file in files]
     await db.commit()
+    # il wiki dei nuovi documenti viene scritto in background
+    wiki_service.schedule(database.SessionLocal)
     return [_to_out(d, len(d.chunks), len(d.images)) for d in documents]
 
 

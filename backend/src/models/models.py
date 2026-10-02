@@ -7,10 +7,13 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 class Source(BaseModel):
     id: int
     name: str
-    confidence: float
     content: str
     page: Optional[int] = None
     document_id: Optional[str] = None
+    # Pertinenza in percentuale (ricerca per parole chiave) oppure, per gli estratti
+    # scelti con il wiki del documento, l'argomento a cui appartengono
+    confidence: Optional[float] = None
+    topic: Optional[str] = None
 
 
 class ImageRef(BaseModel):
@@ -91,8 +94,9 @@ class DocumentOut(BaseModel):
     page_count: int
     chunk_count: int = 0
     image_count: int = 0
-    # True se i chunk hanno gli embedding del modello in uso
-    indexed: bool = False
+    # Stato del wiki: ready, pending (in preparazione), failed,
+    # keywords (nessun modello disponibile: solo ricerca per parole chiave)
+    index_status: str = "keywords"
     created_at: datetime
 
 

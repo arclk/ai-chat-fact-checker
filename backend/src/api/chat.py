@@ -74,11 +74,12 @@ async def prepare_turn(db: AsyncSession, user: User, request: QueryRequest) -> T
 
 async def load_context(
     db: AsyncSession, user: User, turn: Turn
-) -> tuple[list[ChatMessage], list[dict]]:
-    """Cronologia della conversazione e chunk dei documenti selezionati"""
+) -> tuple[list[ChatMessage], list[dict], list[dict]]:
+    """Cronologia della conversazione, chunk e wiki dei documenti selezionati"""
     history = [] if turn.is_new else await conversation_service.get_history(db, turn.conversation_id)
     chunks = await document_service.get_chunks(db, user, turn.document_ids)
-    return history, chunks
+    wikis = await document_service.get_wikis(db, user, turn.document_ids)
+    return history, chunks, wikis
 
 
 async def save_turn(
@@ -136,9 +137,9 @@ async def process_query(
             answer, sources, images = cached_answer(cached_response)
             cached = True
         else:
-            history, chunks = await load_context(db, user, turn)
+            history, chunks, wikis = await load_context(db, user, turn)
             answer, source_models, image_models = await ai_service.generate_response(
-                turn.query, chunks, history=history
+                turn.query, chunks, history=history, wikis=wikis
             )
             sources = [s.model_dump() for s in source_models]
             images = [i.model_dump() for i in image_models]
@@ -195,9 +196,9 @@ async def stream_query(
     # come normali risposte HTTP, prima che lo stream cominci
     turn = await prepare_turn(db, user, request)
     cached_response = await cache_manager.get(turn.cache_key)
-    history, chunks = [], []
+    history, chunks, wikis = [], [], []
     if not cached_response:
-        history, chunks = await load_context(db, user, turn)
+        history, chunks, wikis = await load_context(db, user, turn)
 
     async def events():
         try:
@@ -205,7 +206,9 @@ async def stream_query(
                 answer, sources, images = cached_answer(cached_response)
                 cached = True
             else:
-                stream = await ai_service.stream_response(turn.query, chunks, history=history)
+                stream = await ai_service.stream_response(
+                    turn.query, chunks, history=history, wikis=wikis
+                )
                 # Le immagini che il modello può inserire arrivano prima del testo,
                 # così il client le mostra appena compare il loro segnaposto
                 if stream.available_images:

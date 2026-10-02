@@ -23,6 +23,14 @@ export function useDocuments() {
     refresh();
   }, [refresh]);
 
+  // Mentre Claude scrive l'indice di qualche documento, aggiorna lo stato ogni pochi secondi
+  const preparing = documents.some((doc) => doc.index_status === 'pending');
+  useEffect(() => {
+    if (!preparing) return undefined;
+    const timer = setInterval(refresh, 5000);
+    return () => clearInterval(timer);
+  }, [preparing, refresh]);
+
   const upload = useCallback(async (files) => {
     setUploading(true);
     setError(null);

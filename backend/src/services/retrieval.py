@@ -68,3 +68,9 @@ def keyword_search(query: str, chunks: list[dict], top_k: int = 3) -> list[Score
     results = [ScoredChunk(chunk=c, score=s) for c, s in zip(chunks, scores) if s > 0]
     results.sort(key=lambda r: r.score, reverse=True)
     return results[:top_k]
+
+
+def to_confidence(score: float, midpoint: float = 0.2, steepness: float = 12.0) -> float:
+    """Converte il punteggio di pertinenza (0..1) in una percentuale leggibile: una
+    logistica centrata su `midpoint` distribuisce i punteggi mantenendo l'ordinamento."""
+    return 1.0 / (1.0 + math.exp(-steepness * (score - midpoint)))

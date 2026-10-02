@@ -115,12 +115,20 @@ function DocumentsPanel({ library, selectedIds, onSelectionChange, onClose }) {
                 {doc.image_count > 0 && ` · ${doc.image_count} ${doc.image_count === 1 ? 'immagine' : 'immagini'}`}
                 {doc.chunk_count === 0 && ' · nessun testo estratto'}
               </span>
-              {doc.chunk_count > 0 && !doc.indexed && (
+              {doc.chunk_count > 0 && doc.index_status === 'pending' && (
+                <span
+                  className="document-status"
+                  title="Claude sta scrivendo l'indice degli argomenti. Nel frattempo il documento viene cercato per parole chiave"
+                >
+                  <Loader2 size={11} className="spin" /> Indice in preparazione
+                </span>
+              )}
+              {doc.chunk_count > 0 && doc.index_status === 'failed' && (
                 <span
                   className="document-warning"
-                  title="Il documento non ha ancora gli embedding: viene cercato solo per parole chiave"
+                  title="L'indice degli argomenti non è stato creato: il documento viene cercato per parole chiave"
                 >
-                  Indicizzazione in sospeso
+                  Indice non disponibile
                 </span>
               )}
             </div>

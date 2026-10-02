@@ -80,7 +80,7 @@ function Message({ message, onSourceClick }) {
                   <span className="source-number">{source.id}</span>
                   📄 {source.name}
                   {source.page && <span className="source-page">p. {source.page}</span>}
-                  <span className="confidence">{source.confidence}%</span>
+                  {source.confidence != null && <span className="confidence">{source.confidence}%</span>}
                 </button>
               ))}
             </div>

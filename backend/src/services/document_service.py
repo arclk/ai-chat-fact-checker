@@ -3,17 +3,16 @@ import uuid
 from pathlib import Path
 
 import aiofiles
-import numpy as np
 from fastapi import HTTPException, UploadFile
-from sqlalchemy import or_, select
-from sqlalchemy.orm import selectinload
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import settings
 from src.models.db_models import Document, DocumentChunk, DocumentImage, User
 from src.services.chunking import chunk_pages
-from src.services import embeddings, image_service
-from src.services.image_markers import page_text, searchable_text
+from src.services import image_service
+from src.services.image_markers import page_text
+from src.services.llm import get_llm
 from src.services.pdf_service import PDFProcessingError, extract_pages
 from src.utils.helpers import sanitize_filename
 
@@ -68,29 +67,12 @@ async def ingest_upload(db: AsyncSession, file: UploadFile, user: User) -> Docum
             for c in chunks
         ],
         images=[image.record for image in images],
+        # il wiki viene scritto in background dopo il salvataggio (wiki_service.schedule)
+        wiki_status=None if get_llm().offline else "pending",
     )
-    await index_document(document)
     db.add(document)
     await db.flush()
     return document
-
-
-async def index_document(document: Document) -> bool:
-    """Calcola gli embedding dei chunk. In caso di errore il documento resta
-    non indicizzato (usabile con la sola ricerca per parole chiave)."""
-    embedder = embeddings.get_embedder()
-    try:
-        vectors = await embeddings.embed_documents(
-            [searchable_text(c.text) for c in document.chunks]
-        )
-    except Exception:
-        logger.exception("Indicizzazione di %s non riuscita", document.filename)
-        return False
-
-    for chunk, vector in zip(document.chunks, vectors):
-        chunk.embedding = vector.tobytes()
-    document.embedding_model = embedder.name
-    return True
 
 
 async def delete_document(db: AsyncSession, document: Document) -> None:
@@ -115,13 +97,11 @@ async def all_document_ids(db: AsyncSession, user: User) -> list[str]:
 
 
 async def get_chunks(db: AsyncSession, user: User, document_ids: list[str]) -> list[dict]:
-    """Chunk dei documenti indicati (solo se dell'utente) nel formato usato dal retrieval.
-    L'embedding è incluso solo se calcolato con il modello attualmente in uso."""
+    """Chunk dei documenti indicati (solo se dell'utente), nell'ordine dei documenti"""
     if not document_ids:
         return []
-    current_model = embeddings.get_embedder().name
     result = await db.execute(
-        select(DocumentChunk, Document.filename, Document.embedding_model)
+        select(DocumentChunk, Document.filename)
         .join(Document)
         .where(DocumentChunk.document_id.in_(document_ids), Document.user_id == user.id)
         .order_by(DocumentChunk.document_id, DocumentChunk.chunk_index)
@@ -130,45 +110,30 @@ async def get_chunks(db: AsyncSession, user: User, document_ids: list[str]) -> l
         {
             "id": chunk.id,
             "document_id": chunk.document_id,
+            "chunk_index": chunk.chunk_index,
             "filename": filename,
             "page_number": chunk.page_number,
             "text": chunk.text,
-            "embedding": (
-                np.frombuffer(chunk.embedding, dtype=np.float32)
-                if chunk.embedding is not None and model == current_model
-                else None
-            ),
         }
-        for chunk, filename, model in result.all()
+        for chunk, filename in result.all()
     ]
 
 
-async def reindex_stale_documents(session_factory) -> int:
-    """Indicizza i documenti senza embedding o indicizzati con un altro modello
-    (es. dopo aver cambiato EMBEDDING_MODEL). Un documento per transazione."""
-    current_model = embeddings.get_embedder().name
-    async with session_factory() as db:
-        result = await db.execute(
-            select(Document.id).where(
-                or_(Document.embedding_model.is_(None), Document.embedding_model != current_model)
-            )
+async def get_wikis(db: AsyncSession, user: User, document_ids: list[str]) -> list[dict]:
+    """Wiki pronti dei documenti indicati: [{"document_id", "filename", "wiki"}]"""
+    if not document_ids:
+        return []
+    result = await db.execute(
+        select(Document.id, Document.filename, Document.wiki)
+        .where(
+            Document.id.in_(document_ids),
+            Document.user_id == user.id,
+            Document.wiki_status == "ready",
         )
-        stale_ids = list(result.scalars().all())
-
-    if stale_ids:
-        logger.info("Indicizzazione di %d documenti con %s", len(stale_ids), current_model)
-
-    indexed = 0
-    for document_id in stale_ids:
-        async with session_factory() as db:
-            document = await db.scalar(
-                select(Document)
-                .where(Document.id == document_id)
-                .options(selectinload(Document.chunks))
-            )
-            if document is None:  # eliminato nel frattempo
-                continue
-            if await index_document(document):
-                await db.commit()
-                indexed += 1
-    return indexed
+        .order_by(Document.id)
+    )
+    return [
+        {"document_id": document_id, "filename": filename, "wiki": wiki}
+        for document_id, filename, wiki in result.all()
+        if wiki
+    ]

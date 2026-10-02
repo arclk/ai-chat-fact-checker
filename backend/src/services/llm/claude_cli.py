@@ -37,6 +37,7 @@ def _with_history(messages: list[ChatMessage]) -> str:
 
 class ClaudeCLIProvider:
     name = "claude-cli"
+    offline = False
 
     def __init__(
         self,
@@ -140,10 +141,17 @@ class ClaudeCLIProvider:
         if event.get("stop_reason") == "refusal":
             raise LLMError("Il modello ha rifiutato di rispondere a questa richiesta.", 422)
 
-    async def stream(self, system: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
+    async def stream(
+        self,
+        system: str,
+        messages: list[ChatMessage],
+        model: str | None = None,
+        effort: str | None = None,
+    ) -> AsyncIterator[str]:
         content = [{"type": "text", "text": _with_history(messages)}]
         result = None
-        async with aclosing(self._run(system, content, self.model, self.effort, partial=True)) as events:
+        run = self._run(system, content, model or self.model, effort or self.effort, partial=True)
+        async with aclosing(run) as events:
             async for event in events:
                 if event.get("type") == "stream_event":
                     inner = event.get("event", {})

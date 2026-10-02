@@ -4,26 +4,23 @@ from fastapi.testclient import TestClient
 from src import database
 from src.config import settings
 from src.main import app
-from src.services.embeddings import get_embedder
 from src.services.llm import get_llm
 from src.services.llm.mock import MockProvider
 
 
 @pytest.fixture(autouse=True)
 def mock_llm(monkeypatch):
-    # I test non devono mai chiamare API esterne né scaricare modelli
+    # I test non devono mai chiamare API esterne
     monkeypatch.setattr(settings, "LLM_PROVIDER", "mock")
-    monkeypatch.setattr(settings, "EMBEDDING_PROVIDER", "hash")
-    monkeypatch.setattr(settings, "REINDEX_ON_STARTUP", False)
+    # i wiki si costruiscono solo quando un test lo chiede (wiki_service.build_pending)
+    monkeypatch.setattr(settings, "WIKI_AUTO_BUILD", False)
     monkeypatch.setattr(MockProvider, "delay", 0)
     # i documenti dei test sono minuscoli: senza questo verrebbero sempre passati interi
     # al modello e i test non verificherebbero la scelta degli estratti
     monkeypatch.setattr(settings, "RETRIEVAL_FULL_CONTEXT_CHARS", 0)
     get_llm.cache_clear()
-    get_embedder.cache_clear()
     yield
     get_llm.cache_clear()
-    get_embedder.cache_clear()
 
 
 @pytest.fixture(autouse=True)

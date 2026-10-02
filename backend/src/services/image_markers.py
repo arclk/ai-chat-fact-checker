@@ -39,7 +39,7 @@ def page_text(page: PageContent, markers: dict[int, str]) -> PageText:
 
 
 def searchable_text(text: str) -> str:
-    """Testo per gli embedding: il segnaposto diventa 'Immagine: descrizione'"""
+    """Testo per la ricerca e per il wiki: il segnaposto diventa 'Immagine: descrizione'"""
     return MARKER_RE.sub(lambda m: f"Immagine: {m.group(2)}", text)
 
 

@@ -1180,11 +1180,13 @@ body {
 
 .source-meta {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-bottom: 1rem;
 }
 
 .page-badge,
+.topic-badge,
 .confidence-badge {
   padding: 0.25rem 0.625rem;
   border-radius: 1rem;
@@ -1197,7 +1199,8 @@ body {
   color: #e2e8f0;
 }
 
-.confidence-badge {
+.confidence-badge,
+.topic-badge {
   background: #f9731620;
   color: #f97316;
 }
@@ -1404,6 +1407,16 @@ body {
 .document-meta {
   font-size: 0.7rem;
   color: #64748b;
+}
+
+.document-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  align-self: flex-start;
+  margin-top: 0.2rem;
+  font-size: 0.7rem;
+  color: #94a3b8;
 }
 
 .document-warning {

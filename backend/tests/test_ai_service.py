@@ -63,16 +63,11 @@ async def test_history_is_sent_before_current_question():
     assert messages[2]["content"].endswith("Domanda: E il Colosseo?")
 
 
-async def test_retrieve_uses_embeddings_when_available():
-    from src.services.embeddings import HashEmbeddings
-
-    embedder = HashEmbeddings()
-    vectors = embedder.embed_documents([c["text"] for c in FILES])
-    chunks = [{**c, "embedding": v} for c, v in zip(FILES, vectors)]
-
-    excerpts = await AIService(llm=RecordingLLM("")).retrieve("Torre Eiffel Parigi", chunks)
+async def test_retrieve_numbers_excerpts_in_document_order():
+    excerpts = await AIService(llm=RecordingLLM("")).retrieve("Torre Eiffel Parigi", FILES)
     assert max(excerpts, key=lambda e: e["score"])["page_number"] == 2
     assert [e["id"] for e in excerpts] == list(range(1, len(excerpts) + 1))
+    assert [e["page_number"] for e in excerpts] == sorted(e["page_number"] for e in excerpts)
 
 
 async def test_unrelated_question_gets_no_excerpts():
@@ -91,9 +86,11 @@ async def test_follow_up_question_uses_previous_question():
 
     assert await service.retrieve("E quanto costa?", chunks) == []
 
-    excerpts = await service.retrieve(
-        "E quanto costa?", chunks, previous_questions=["Parlami del canone di locazione"]
-    )
+    history = [
+        {"role": "user", "content": "Parlami del canone di locazione"},
+        {"role": "assistant", "content": "Il canone è indicato a pagina 3."},
+    ]
+    excerpts = await service.retrieve("E quanto costa?", chunks, history)
     assert excerpts[0]["page_number"] == 3
 
 

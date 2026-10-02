@@ -39,10 +39,17 @@ class MockProvider:
     Usato quando non è configurata una API key e nei test."""
 
     name = "mock"
+    offline = True
     # Pausa tra una parola e l'altra, per vedere lo streaming anche in modalità demo
     delay = 0.02
 
-    async def stream(self, system: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
+    async def stream(
+        self,
+        system: str,
+        messages: list[ChatMessage],
+        model: str | None = None,
+        effort: str | None = None,
+    ) -> AsyncIterator[str]:
         for piece in _WORD_RE.findall(self.answer(messages)):
             if self.delay:
                 await asyncio.sleep(self.delay)
