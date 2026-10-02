@@ -19,10 +19,14 @@ class CacheService:
         for key in expired:
             del self.cache[key]
 
-    def generate_key(self, session_id: str, query: str, document_ids: list[str]) -> str:
+    def generate_key(
+        self, session_id: str, query: str, document_ids: list[str], variant: str = ""
+    ) -> str:
+        """variant distingue risposte date con informazioni diverse sugli stessi
+        documenti (per esempio prima e dopo che il loro wiki è pronto)"""
         # Prefisso con la sessione così da poter invalidare tutte le sue chiavi
         docs_part = "|".join(sorted(document_ids))
-        digest = hashlib.md5(f"{query.strip()}\x00{docs_part}".encode()).hexdigest()
+        digest = hashlib.md5(f"{query.strip()}\x00{docs_part}\x00{variant}".encode()).hexdigest()
         return f"{session_id}:{digest}"
 
     async def get(self, key: str) -> Optional[dict]:

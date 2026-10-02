@@ -119,6 +119,17 @@ async def get_chunks(db: AsyncSession, user: User, document_ids: list[str]) -> l
     ]
 
 
+async def index_signature(db: AsyncSession, document_ids: list[str]) -> str:
+    """Quali documenti hanno il wiki pronto: cambia quando un wiki viene completato,
+    così le risposte date prima (con la ricerca per parole chiave) non vengono riusate"""
+    if not document_ids:
+        return ""
+    result = await db.execute(
+        select(Document.id).where(Document.id.in_(document_ids), Document.wiki_status == "ready")
+    )
+    return "wiki:" + ",".join(sorted(result.scalars().all()))
+
+
 async def get_wikis(db: AsyncSession, user: User, document_ids: list[str]) -> list[dict]:
     """Wiki pronti dei documenti indicati: [{"document_id", "filename", "wiki"}]"""
     if not document_ids:

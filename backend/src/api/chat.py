@@ -68,7 +68,12 @@ async def prepare_turn(db: AsyncSession, user: User, request: QueryRequest) -> T
         is_new=is_new,
         document_ids=document_ids,
         selection=selection,
-        cache_key=cache_manager.generate_key(conversation_id, query, document_ids),
+        cache_key=cache_manager.generate_key(
+            conversation_id,
+            query,
+            document_ids,
+            variant=await document_service.index_signature(db, document_ids),
+        ),
     )
 
 

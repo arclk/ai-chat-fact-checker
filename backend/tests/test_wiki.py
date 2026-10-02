@@ -270,3 +270,19 @@ def test_chat_uses_the_wiki_end_to_end(client, use_llm):
 
     client.post("/api/query", json={"query": "non ho capito", "conversation_id": first["conversation_id"]})
     assert "Utente: Devo sbrinarlo io?" in routing_requests[-1]
+
+
+def test_answers_given_before_the_wiki_was_ready_are_not_reused(client, use_llm):
+    llm = use_llm(WikiLLM(routing=["A1"], answer="Risposta [1]."))
+    upload(client, "manuale.pdf", ["Pulizia con acqua tiepida.", "Sbrinamento automatico."])
+    ask = {"query": "Come pulisco il frigo?"}
+
+    first = client.post("/api/query", json=ask).json()  # wiki in preparazione
+    ask["conversation_id"] = first["conversation_id"]
+    assert client.post("/api/query", json=ask).json()["cached"] is True
+
+    asyncio.run(wiki_service.build_pending(database.SessionLocal, llm))
+    after = client.post("/api/query", json=ask).json()
+    assert after["cached"] is False  # rigenerata con il wiki
+    assert after["sources"][0]["topic"] == "Pulizia con acqua tiepida."
+    assert client.post("/api/query", json=ask).json()["cached"] is True
