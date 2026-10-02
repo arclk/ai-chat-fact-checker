@@ -92,10 +92,11 @@ docker compose up --build
 
 Apri http://localhost:3000 nel browser, crea un account e carica un PDF dalla graffetta o dal pannello **Documenti**.
 
-Per provare l'app ci sono due documenti di esempio, entrambi di un gestionale inventato:
+Per provare l'app ci sono tre documenti di esempio, con aziende, prodotti e dati inventati:
 
 - [`examples/manuale.pdf`](examples/manuale.pdf): due pagine con uno screenshot per ogni passo. Chiedi *Come esporto il report delle vendite in PDF?* per vedere la risposta divisa in passi, ognuno con la sua immagine.
 - [`examples/guida-registro-facile.pdf`](examples/guida-registro-facile.pdf): una guida utente di 19 pagine con 10 schermate, tabelle, codici di errore e FAQ. È abbastanza lunga da usare il wiki: prova *Come ripristino un backup?*, *Che cosa vuol dire l'errore E203?* seguita da *e invece E204?*, oppure *Quanti utenti posso avere con il piano Base?*.
+- [`examples/manuale-dipendente-libeccio.pdf`](examples/manuale-dipendente-libeccio.pdf): il manuale del dipendente di un'azienda di logistica, 55 pagine con 20 figure tra schermate del portale interno, schemi, cartelli di sicurezza, planimetrie e un cedolino. Prova *Quanti giorni di ferie ho all'anno?* seguita da *e con quanto anticipo devo chiederne due settimane?*, *Lavoro in magazzino: dove devo andare se suona l'allarme?* oppure *Quanto mi rimborsano per una notte in albergo a Milano?* seguita da *e per la cena?*.
 
 Apri http://localhost:8000/docs per la documentazione API (Swagger): il pulsante *Authorize* accetta email e password.
 
