@@ -92,7 +92,10 @@ docker compose up --build
 
 Apri http://localhost:3000 nel browser, crea un account e carica un PDF dalla graffetta o dal pannello **Documenti**.
 
-Per una prova veloce c'è [`examples/manuale.pdf`](examples/manuale.pdf), una breve guida di un gestionale inventato con uno screenshot per ogni passo: caricalo e chiedi *Come esporto il report delle vendite in PDF?* per vedere la risposta divisa in passi, ognuno con la sua immagine.
+Per provare l'app ci sono due documenti di esempio, entrambi di un gestionale inventato:
+
+- [`examples/manuale.pdf`](examples/manuale.pdf): due pagine con uno screenshot per ogni passo. Chiedi *Come esporto il report delle vendite in PDF?* per vedere la risposta divisa in passi, ognuno con la sua immagine.
+- [`examples/guida-registro-facile.pdf`](examples/guida-registro-facile.pdf): una guida utente di 19 pagine con 10 schermate, tabelle, codici di errore e FAQ. È abbastanza lunga da usare il wiki: prova *Come ripristino un backup?*, *Che cosa vuol dire l'errore E203?* seguita da *e invece E204?*, oppure *Quanti utenti posso avere con il piano Base?*.
 
 Apri http://localhost:8000/docs per la documentazione API (Swagger): il pulsante *Authorize* accetta email e password.
 
